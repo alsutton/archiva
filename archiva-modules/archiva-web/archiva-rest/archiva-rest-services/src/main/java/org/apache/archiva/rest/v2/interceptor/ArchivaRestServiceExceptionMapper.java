@@ -19,49 +19,54 @@ package org.apache.archiva.rest.v2.interceptor;
 
 import org.apache.archiva.rest.api.v2.svc.ArchivaRestError;
 import org.apache.archiva.rest.api.v2.svc.ArchivaRestServiceException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import javax.ws.rs.core.Response;
 import javax.ws.rs.ext.ExceptionMapper;
 import javax.ws.rs.ext.Provider;
+import java.util.UUID;
 
-/**
- * Maps exceptions to REST responses.
- *
- * @author Martin Stockhammer
- * @since 3.0
- */
 @Provider
 @Service( "v2.archivaRestServiceExceptionMapper" )
 public class ArchivaRestServiceExceptionMapper
     implements ExceptionMapper<ArchivaRestServiceException>
 {
+    private static final Logger log = LoggerFactory.getLogger( ArchivaRestServiceExceptionMapper.class );
+
+    /**
+     * Response header carrying the id the exception was logged under, so an operator can tie a
+     * client report to the server-side stack trace.
+     */
+    public static final String ERROR_ID_HEADER = "X-Archiva-Error-Id";
+
     @Override
     public Response toResponse( final ArchivaRestServiceException e )
     {
+        String errorId = UUID.randomUUID().toString();
+
+        // Services routinely wrap and rethrow without logging (see #103), so without this the
+        // stack trace never reaches the server log at all and 500s are undebuggable. Server
+        // errors are logged in full; client errors are noise without their traces.
+        if ( e.getHttpErrorCode() >= 500 )
+        {
+            log.error( "REST call failed [{}]: {}", errorId, e.getMessage(), e );
+        }
+        else
+        {
+            log.warn( "REST call rejected [{}]: {}", errorId, e.getMessage() );
+        }
+
         ArchivaRestError restError = new ArchivaRestError( e );
 
-        Response.ResponseBuilder responseBuilder = Response.status( e.getHttpErrorCode() ).entity( restError );
-        if ( e.getMessage() != null )
-        {
-            responseBuilder = responseBuilder.status( new Response.StatusType()
-            {
-                public int getStatusCode()
-                {
-                    return e.getHttpErrorCode();
-                }
-
-                public Response.Status.Family getFamily()
-                {
-                    return Response.Status.Family.familyOf( e.getHttpErrorCode( ) );
-                }
-
-                public String getReasonPhrase()
-                {
-                    return e.getMessage();
-                }
-            } );
-        }
-        return responseBuilder.build();
+        // The reason phrase used to carry e.getMessage(), reflecting internal error text (and
+        // anything an exception message may contain) into the HTTP status line. The status code
+        // maps to its canonical phrase instead; the error detail travels in the entity body,
+        // where clients and the UI actually read it (see #103).
+        return Response.status( e.getHttpErrorCode() )
+            .header( ERROR_ID_HEADER, errorId )
+            .entity( restError )
+            .build();
     }
 }

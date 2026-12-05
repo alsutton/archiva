@@ -161,14 +161,18 @@ public class DefaultMergeRepositoriesService
     protected void doMerge( RepositoryMerger merger, String sourceRepositoryId, String targetRepositoryId )
         throws RepositoryMergerException, ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
 
         try
@@ -206,14 +210,18 @@ public class DefaultMergeRepositoriesService
         throws RepositoryMergerException, ArchivaRestServiceException
     {
 
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {

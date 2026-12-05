@@ -156,3 +156,36 @@ java_test(
         "@maven//:junit_junit",
     ],
 )
+
+# The exception mappers are pure response-building logic (no container, no Redback), so the
+# #103 contract - status code kept, raw exception message kept out of the HTTP status line,
+# correlation id returned - is checkable directly.
+java_test(
+    name = "org.apache.archiva.rest.services.interceptors.ArchivaRestServiceExceptionMapperTest",
+    size = "small",
+    srcs = [
+        "src/test/java/org/apache/archiva/rest/services/interceptors/ArchivaRestServiceExceptionMapperTest.java",
+    ],
+    test_class = "org.apache.archiva.rest.services.interceptors.ArchivaRestServiceExceptionMapperTest",
+    deps = [
+        ":archiva-rest-services",
+        "//archiva-modules/archiva-web/archiva-rest/archiva-rest-api",
+        "@maven//:jakarta_ws_rs_jakarta_ws_rs_api",
+        "@maven//:junit_junit",
+    ],
+)
+
+java_test(
+    name = "org.apache.archiva.rest.v2.interceptor.ArchivaRestServiceExceptionMapperTest",
+    size = "small",
+    srcs = [
+        "src/test/java/org/apache/archiva/rest/v2/interceptor/ArchivaRestServiceExceptionMapperTest.java",
+    ],
+    test_class = "org.apache.archiva.rest.v2.interceptor.ArchivaRestServiceExceptionMapperTest",
+    deps = [
+        ":archiva-rest-services",
+        "//archiva-modules/archiva-web/archiva-rest/archiva-rest-api",
+        "@maven//:jakarta_ws_rs_jakarta_ws_rs_api",
+        "@maven//:junit_junit",
+    ],
+)
