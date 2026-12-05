@@ -85,6 +85,36 @@ java_test(
     ],
 )
 
+# MRM-101: the feed servlet must scope repositories by the principal redback vouches for, answer every
+# credential failure identically, challenge with one fixed realm, and never mint a session for an anonymous
+# caller. Scripted doubles for the authenticators and the repository list make all of that observable without
+# a Spring context.
+java_test(
+    name = "org.apache.archiva.web.rss.RssFeedServletAuthScopingTest",
+    size = "small",
+    srcs = [
+        "src/test/java/org/apache/archiva/web/rss/RssFeedServletAuthScopingTest.java",
+    ],
+    test_class = "org.apache.archiva.web.rss.RssFeedServletAuthScopingTest",
+    deps = [
+        ":archiva-web-common",
+        "//archiva-modules/archiva-base/archiva-repository-admin/archiva-repository-admin-api",
+        "//archiva-modules/archiva-base/archiva-security-common",
+        "//archiva-modules/archiva-web/archiva-rss",
+        "//archiva-modules/archiva-web/archiva-security",
+        "@maven//:com_rometools_rome",
+        "@maven//:jakarta_servlet_jakarta_servlet_api",
+        "@maven//:junit_junit",
+        "@maven//:org_apache_archiva_redback_redback_authentication_api",
+        "@maven//:org_apache_archiva_redback_redback_authorization_api",
+        "@maven//:org_apache_archiva_redback_redback_common_integrations",
+        "@maven//:org_apache_archiva_redback_redback_policy",
+        "@maven//:org_apache_archiva_redback_redback_system",
+        "@maven//:org_apache_archiva_redback_redback_users_api",
+        "@maven//:org_springframework_spring_test",
+    ],
+)
+
 java_test(
     name = "org.apache.archiva.web.security.ArchivaRbacManagerSavePermissionTest",
     size = "small",
