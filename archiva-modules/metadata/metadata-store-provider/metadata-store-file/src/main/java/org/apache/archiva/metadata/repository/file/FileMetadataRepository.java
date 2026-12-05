@@ -124,6 +124,40 @@ public class FileMetadataRepository
         return getBaseDirectory(repoId).resolve("content");
     }
 
+    /**
+     * Resolves API-supplied name segments under {@code base}. A segment may be nested (contain '/',
+     * e.g. facet names like "test/name"), but no part of any segment may be empty, "." or "..",
+     * and segments must not contain backslashes or control characters. The post-normalization
+     * containment check is a backstop; the per-segment checks are what normally reject bad input.
+     *
+     * <p>Unchecked because the method signatures this replaces predate the check; a caller that treats
+     * it as an internal error is right — a value reaching the store in this shape means a request
+     * named something that cannot be a name (see #90).</p>
+     *
+     * @throws IllegalArgumentException if any segment could escape the directory it is appended to
+     */
+    private static Path resolveUnder(Path base, String... segments) {
+        Path result = base;
+        for (String segment : segments) {
+            if (segment == null || segment.isEmpty() || segment.indexOf('\\') >= 0
+                    || segment.chars().anyMatch(Character::isISOControl)) {
+                throw new IllegalArgumentException(
+                        "Metadata path segment rejected: must be non-empty and free of backslashes and control characters");
+            }
+            for (String part : segment.split("/", -1)) {
+                if (part.isEmpty() || ".".equals(part) || "..".equals(part)) {
+                    throw new IllegalArgumentException(
+                            "Metadata path segment rejected: every path segment must be non-empty and not '.' or '..'");
+                }
+            }
+            result = result.resolve(segment);
+        }
+        if (!result.normalize().startsWith(base.normalize())) {
+            throw new IllegalArgumentException("Metadata path rejected: resolved outside the metadata directory");
+        }
+        return result;
+    }
+
     @Override
     public void updateProject(RepositorySession session, String repoId, ProjectMetadata project) {
         updateProject(session, repoId, project.getNamespace(), project.getId());
@@ -134,11 +168,11 @@ public class FileMetadataRepository
         updateNamespace(session, repoId, namespace);
 
         try {
-            Path namespaceDirectory = getDirectory(repoId).resolve(namespace);
+            Path projectDirectory = resolveUnder(getDirectory(repoId), namespace, id);
             Properties properties = new Properties();
             properties.setProperty("namespace", namespace);
             properties.setProperty("id", id);
-            writeProperties(properties, namespaceDirectory.resolve(id), PROJECT_METADATA_KEY);
+            writeProperties(properties, projectDirectory, PROJECT_METADATA_KEY);
         } catch (IOException e) {
             log.error("Could not update project {}, {}, {}: {}", repoId, namespace, id, e.getMessage(), e);
         }
@@ -151,8 +185,7 @@ public class FileMetadataRepository
         try {
             updateProject(session, repoId, namespace, projectId);
 
-            Path directory =
-                    getDirectory(repoId).resolve(namespace + "/" + projectId + "/" + versionMetadata.getId());
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId, versionMetadata.getId());
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
             // remove properties that are not references or artifacts
@@ -265,7 +298,7 @@ public class FileMetadataRepository
     private void updateProjectReference(String repoId, String namespace, String projectId, String projectVersion,
                                         ProjectVersionReference reference) {
         try {
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId + "/" + projectVersion);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId, projectVersion);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
             int i = Integer.parseInt(properties.getProperty("ref:lastReferenceNum", "-1")) + 1;
@@ -284,7 +317,7 @@ public class FileMetadataRepository
     @Override
     public void updateNamespace(RepositorySession session, String repoId, String namespace) {
         try {
-            Path namespaceDirectory = getDirectory(repoId).resolve(namespace);
+            Path namespaceDirectory = resolveUnder(getDirectory(repoId), namespace);
             Properties properties = new Properties();
             properties.setProperty("namespace", namespace);
             writeProperties(properties, namespaceDirectory, NAMESPACE_METADATA_KEY);
@@ -368,7 +401,7 @@ public class FileMetadataRepository
         Properties properties;
         try {
             properties =
-                    readProperties(getMetadataDirectory(repositoryId, facetId).resolve(name), METADATA_KEY);
+                    readProperties(resolveUnder(getMetadataDirectory(repositoryId, facetId), name), METADATA_KEY);
         } catch (NoSuchFileException | FileNotFoundException e) {
             return null;
         } catch (IOException e) {
@@ -408,7 +441,7 @@ public class FileMetadataRepository
 
         try {
             Path directory =
-                    getMetadataDirectory(repositoryId, metadataFacet.getFacetId()).resolve(metadataFacet.getName());
+                    resolveUnder(getMetadataDirectory(repositoryId, metadataFacet.getFacetId()), metadataFacet.getName());
             writeProperties(properties, directory, METADATA_KEY);
         } catch (IOException e) {
             throw new MetadataRepositoryException("Cannot store metadata facet " + metadataFacet.getFacetId()
@@ -432,7 +465,7 @@ public class FileMetadataRepository
     public void removeMetadataFacet(RepositorySession session, String repoId, String facetId, String name)
             throws MetadataRepositoryException {
         try {
-            Path dir = getMetadataDirectory(repoId, facetId).resolve(name);
+            Path dir = resolveUnder(getMetadataDirectory(repoId, facetId), name);
             org.apache.archiva.common.utils.FileUtils.deleteDirectory(dir);
         } catch (IOException e) {
             throw new MetadataRepositoryException(e.getMessage(), e);
@@ -514,7 +547,7 @@ public class FileMetadataRepository
         try {
             Map<String, ArtifactMetadata> artifacts = new HashMap<>();
 
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId + "/" + projectVersion);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId, projectVersion);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
 
@@ -621,7 +654,7 @@ public class FileMetadataRepository
     public void removeNamespace(RepositorySession session, String repositoryId, String project)
             throws MetadataRepositoryException {
         try {
-            Path namespaceDirectory = getDirectory(repositoryId).resolve(project);
+            Path namespaceDirectory = resolveUnder(getDirectory(repositoryId), project);
             org.apache.archiva.common.utils.FileUtils.deleteDirectory(namespaceDirectory);
             //Properties properties = new Properties();
             //properties.setProperty( "namespace", namespace );
@@ -637,9 +670,8 @@ public class FileMetadataRepository
             throws MetadataRepositoryException {
 
         try {
-            Path directory = getDirectory(artifactMetadata.getRepositoryId()).resolve(
-                    artifactMetadata.getNamespace() + "/" + artifactMetadata.getProject() + "/"
-                            + baseVersion);
+            Path directory = resolveUnder(getDirectory(artifactMetadata.getRepositoryId()),
+                    artifactMetadata.getNamespace(), artifactMetadata.getProject(), baseVersion);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
 
@@ -672,7 +704,7 @@ public class FileMetadataRepository
     public void removeArtifact(RepositorySession session, String repoId, String namespace, String project, String version, String id)
             throws MetadataRepositoryException {
         try {
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + project + "/" + version);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, project, version);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
 
@@ -749,7 +781,7 @@ public class FileMetadataRepository
 
     private Path getMetadataDirectory(String repoId, String facetId)
             throws IOException {
-        return getBaseDirectory(repoId).resolve("facets/" + facetId);
+        return resolveUnder(getBaseDirectory(repoId), "facets", facetId);
     }
 
     private String join(Collection<String> ids) {
@@ -789,7 +821,7 @@ public class FileMetadataRepository
             metadata.setId(projectVersion);
             updateProjectVersion(session, repoId, namespace, projectId, metadata);
 
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId + "/" + projectVersion);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId, projectVersion);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
 
@@ -855,7 +887,7 @@ public class FileMetadataRepository
     public ProjectMetadata getProject(RepositorySession session, String repoId, String namespace, String projectId)
             throws MetadataResolutionException {
         try {
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_METADATA_KEY);
 
@@ -879,7 +911,7 @@ public class FileMetadataRepository
                                                     String projectVersion)
             throws MetadataResolutionException {
         try {
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId + "/" + projectVersion);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId, projectVersion);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
             String id = properties.getProperty("id");
@@ -1030,7 +1062,7 @@ public class FileMetadataRepository
                                              String projectVersion)
             throws MetadataResolutionException {
         try {
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId + "/" + projectVersion);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId, projectVersion);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
 
@@ -1052,7 +1084,7 @@ public class FileMetadataRepository
                                                                String projectVersion)
             throws MetadataResolutionException {
         try {
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId + "/" + projectVersion);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId, projectVersion);
 
             Properties properties = readOrCreateProperties(directory, PROJECT_VERSION_METADATA_KEY);
             int numberOfRefs = Integer.parseInt(properties.getProperty("ref:lastReferenceNum", "-1")) + 1;
@@ -1144,7 +1176,7 @@ public class FileMetadataRepository
             throws MetadataResolutionException {
         try {
             List<String> projects;
-            Path directory = getDirectory(repoId).resolve(namespace);
+            Path directory = resolveUnder(getDirectory(repoId), namespace);
             if (!(Files.exists(directory) && Files.isDirectory(directory))) {
                 return Collections.emptyList();
             }
@@ -1166,7 +1198,7 @@ public class FileMetadataRepository
             throws MetadataResolutionException {
         try {
             List<String> projectVersions;
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId);
             if (!(Files.exists(directory) && Files.isDirectory(directory))) {
                 return Collections.emptyList();
             }
@@ -1186,7 +1218,7 @@ public class FileMetadataRepository
     public void removeProject(RepositorySession session, String repositoryId, String namespace, String projectId)
             throws MetadataRepositoryException {
         try {
-            Path directory = getDirectory(repositoryId).resolve(namespace + "/" + projectId);
+            Path directory = resolveUnder(getDirectory(repositoryId), namespace, projectId);
             org.apache.archiva.common.utils.FileUtils.deleteDirectory(directory);
         } catch (IOException e) {
             throw new MetadataRepositoryException(e.getMessage(), e);
@@ -1197,7 +1229,7 @@ public class FileMetadataRepository
     public void removeProjectVersion(RepositorySession session, String repoId, String namespace, String projectId, String projectVersion)
             throws MetadataRepositoryException {
         try {
-            Path directory = getDirectory(repoId).resolve(namespace + "/" + projectId + "/" + projectVersion);
+            Path directory = resolveUnder(getDirectory(repoId), namespace, projectId, projectVersion);
             org.apache.archiva.common.utils.FileUtils.deleteDirectory(directory);
         } catch (IOException e) {
             throw new MetadataRepositoryException(e.getMessage(), e);
