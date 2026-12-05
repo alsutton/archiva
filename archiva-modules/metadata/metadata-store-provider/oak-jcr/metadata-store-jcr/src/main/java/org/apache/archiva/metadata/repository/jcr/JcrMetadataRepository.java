@@ -883,7 +883,9 @@ public class JcrMetadataRepository
             log.debug("Execute query {}", query);
             QueryResult result = query.execute();
             long end = System.currentTimeMillis();
-            log.info("JCR Query ran in {} milliseconds: {}", end - start, q);
+            // timing only: the query text itself is already logged at debug level above and must not
+            // be echoed at info level on every execution (see #89)
+            log.info("JCR Query ran in {} milliseconds", end - start);
             return result;
         } catch (RepositoryException e) {
             throw new MetadataRepositoryException(e.getMessage(), e);
@@ -894,7 +896,7 @@ public class JcrMetadataRepository
     public List<ArtifactMetadata> getArtifactsByProjectVersionFacet(RepositorySession session, String key, String value, String repositoryId)
             throws MetadataRepositoryException {
         final Session jcrSession = getSession(session);
-        final String q = new StringBuilder(QUERY_ARTIFACTS_BY_PROJECT_VERSION_1).append(key).append(QUERY_ARTIFACTS_BY_PROJECT_VERSION_2).toString();
+        final String q = new StringBuilder(QUERY_ARTIFACTS_BY_PROJECT_VERSION_1).append(checkedFacetKey(key)).append(QUERY_ARTIFACTS_BY_PROJECT_VERSION_2).toString();
         Map<String, String> parameterMap = new HashMap<>();
         parameterMap.put("value", value);
         parameterMap = Collections.unmodifiableMap(parameterMap);
@@ -906,7 +908,7 @@ public class JcrMetadataRepository
     public List<ArtifactMetadata> getArtifactsByAttribute(RepositorySession session, String key, String value, String repositoryId)
             throws MetadataRepositoryException {
         final Session jcrSession = getSession(session);
-        final String q = new StringBuilder(QUERY_ARTIFACTS_BY_METADATA_1).append(key).append(QUERY_ARTIFACTS_BY_METADATA_2).toString();
+        final String q = new StringBuilder(QUERY_ARTIFACTS_BY_METADATA_1).append(checkedFacetKey(key)).append(QUERY_ARTIFACTS_BY_METADATA_2).toString();
         Map<String, String> parameterMap = new HashMap<>();
         parameterMap.put("value", value);
         parameterMap = Collections.unmodifiableMap(parameterMap);
@@ -918,7 +920,7 @@ public class JcrMetadataRepository
     public List<ArtifactMetadata> getArtifactsByProjectVersionAttribute(RepositorySession session, String key, String value, String repositoryId)
             throws MetadataRepositoryException {
         final Session jcrSession = getSession(session);
-        final String q = new StringBuilder(QUERY_ARTIFACTS_BY_PROPERTY_1).append(key).append(QUERY_ARTIFACTS_BY_PROPERTY_2).toString();
+        final String q = new StringBuilder(QUERY_ARTIFACTS_BY_PROPERTY_1).append(checkedFacetKey(key)).append(QUERY_ARTIFACTS_BY_PROPERTY_2).toString();
         Map<String, String> parameterMap = new HashMap<>();
         parameterMap.put("value", value);
         parameterMap = Collections.unmodifiableMap(parameterMap);
@@ -1478,6 +1480,11 @@ public class JcrMetadataRepository
     public List<ArtifactMetadata> searchArtifacts(RepositorySession session, String repositoryId, String key, String text, boolean exact)
             throws MetadataRepositoryException {
         final Session jcrSession = getSession(session);
+        // the key is spliced into both queries below, and the facet query runs even when the key is
+        // not a known project-version property, so it must be checked unconditionally (see #89)
+        if (key != null) {
+            checkedFacetKey(key);
+        }
         String theKey = key == null ? "*" : "[" + key + "]";
         String projectVersionCondition =
                 exact ? "(projectVersion." + theKey + " = $value)" : "contains([projectVersion]." + theKey + ", $value)";
@@ -1620,6 +1627,66 @@ public class JcrMetadataRepository
     }
 
     /**
+     * A key that gets spliced between square brackets in a JCR-SQL2 query (a facet or property name).
+     * The key is <em>not</em> bind-parameterized (only the compared value is), so it is matched against
+     * an allow-list of characters that cannot close the bracket, start a comment, or otherwise reshape
+     * the statement — same discipline as {@link #checkedRepositoryId(String)} (see #89).
+     */
+    private static final Pattern FACET_KEY = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9._\\-]*");
+
+    /**
+     * @throws IllegalArgumentException if the key could reshape the query it is spliced into
+     */
+    private static String checkedFacetKey(String key) {
+        if (key == null || !FACET_KEY.matcher(key).matches()) {
+            throw new IllegalArgumentException(
+                    "Metadata key rejected: it must be non-empty and contain only letters, digits, '_', '.', '-'");
+        }
+        return key;
+    }
+
+    /**
+     * A name that becomes one or more segments of a repository path. Names may be nested (contain
+     * '/', e.g. facet names like "test/name"), but no segment may be empty, "." or "..", and the
+     * name must not contain the characters that could widen or move the scope of a path:
+     * '\' (separator on other platforms), control characters, square brackets that delimit names
+     * in JCR-SQL2, and single quotes that terminate a path literal in a query (see #90).
+     *
+     * @throws IllegalArgumentException if the name could escape the path it is appended to
+     */
+    private static String checkedName(String name, String what) {
+        if (name == null || name.isEmpty()
+                || name.indexOf('\\') >= 0
+                || name.indexOf('[') >= 0 || name.indexOf(']') >= 0
+                || name.indexOf('\'') >= 0
+                || name.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException(
+                    what + " rejected: must be non-empty and free of control characters, backslashes, brackets or quotes");
+        }
+        for (String part : name.split("/", -1)) {
+            if (part.isEmpty() || ".".equals(part) || "..".equals(part)) {
+                throw new IllegalArgumentException(
+                        what + " rejected: every path segment must be non-empty and not '.' or '..'");
+            }
+        }
+        return name;
+    }
+
+    /**
+     * A dotted name (a namespace) whose dot-separated parts each become one path segment, so the
+     * dot-to-separator conversion cannot produce empty or traversing segments (see #90).
+     *
+     * @throws IllegalArgumentException if any part of the name could escape the path it is appended to
+     */
+    private static String checkedDottedName(String name, String what) {
+        checkedName(name, what);
+        for (String part : name.split("\\.", -1)) {
+            checkedName(part, what);
+        }
+        return name;
+    }
+
+    /**
      * @throws IllegalArgumentException if the identifier could widen or move the scope of a query
      */
     private static String getRepositoryPath(String repositoryId) {
@@ -1635,25 +1702,25 @@ public class JcrMetadataRepository
 
     private static String getFacetPath(String repositoryId, String facetId) {
         return StringUtils.isEmpty(facetId) ? getRepositoryPath(repositoryId) + "/facets" :
-                getRepositoryPath(repositoryId) + "/facets/" + facetId;
+                getRepositoryPath(repositoryId) + "/facets/" + checkedName(facetId, "Facet identifier");
     }
 
     private static String getNamespacePath(String repositoryId, String namespace) {
-        return getRepositoryContentPath(repositoryId) + "/" + namespace.replace('.', '/');
+        return getRepositoryContentPath(repositoryId) + "/" + checkedDottedName(namespace, "Namespace").replace('.', '/');
     }
 
     private static String getProjectPath(String repositoryId, String namespace, String projectId) {
-        return getNamespacePath(repositoryId, namespace) + "/" + projectId;
+        return getNamespacePath(repositoryId, namespace) + "/" + checkedName(projectId, "Project identifier");
     }
 
     private static String getProjectVersionPath(String repositoryId, String namespace, String projectId,
                                                 String projectVersion) {
-        return getProjectPath(repositoryId, namespace, projectId) + "/" + projectVersion;
+        return getProjectPath(repositoryId, namespace, projectId) + "/" + checkedName(projectVersion, "Project version");
     }
 
     private static String getArtifactPath(String repositoryId, String namespace, String projectId,
                                           String projectVersion, String id) {
-        return getProjectVersionPath(repositoryId, namespace, projectId, projectVersion) + "/" + id;
+        return getProjectVersionPath(repositoryId, namespace, projectId, projectVersion) + "/" + checkedName(id, "Artifact identifier");
     }
 
     private Node getOrAddNodeByPath(Node baseNode, String name)
@@ -1705,7 +1772,7 @@ public class JcrMetadataRepository
     }
 
     private static String getFacetPath(String repositoryId, String facetId, String name) {
-        return getFacetPath(repositoryId, facetId) + "/" + name;
+        return getFacetPath(repositoryId, facetId) + "/" + checkedName(name, "Facet name");
     }
 
     private Node getOrAddRepositoryNode(Session jcrSession, String repositoryId)
