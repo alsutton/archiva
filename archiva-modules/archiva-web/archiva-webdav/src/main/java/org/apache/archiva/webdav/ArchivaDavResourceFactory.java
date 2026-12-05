@@ -902,12 +902,6 @@ public class ArchivaDavResourceFactory
                                     "Locator does not implement RepositoryLocator" );
         }
 
-        // Hidden paths
-        if ( locator.getResourcePath().startsWith( ArchivaDavResource.HIDDEN_PATH_PREFIX ) )
-        {
-            throw new DavException( HttpServletResponse.SC_NOT_FOUND );
-        }
-
         ArchivaDavResourceLocator archivaLocator = (ArchivaDavResourceLocator) locator;
 
         // MRM-419 - Windows Webdav support. Should not 404 if there is no content.
@@ -915,6 +909,33 @@ public class ArchivaDavResourceFactory
         {
             throw new DavException( HttpServletResponse.SC_NO_CONTENT );
         }
+
+        // Hidden paths. The locator constructor normalizes the resource path to start with '/',
+        // so the former startsWith(".") guard could never fire and direct addressing of the
+        // internal .archiva/.indexer trees bypassed the filter getMembers applies to listings
+        // (see #105). Check every segment after the repository id instead.
+        String resourcePath = locator.getResourcePath();
+        String repositoryId = archivaLocator.getRepositoryId();
+        if ( resourcePath.startsWith( "/" ) )
+        {
+            resourcePath = resourcePath.substring( 1 );
+        }
+        if ( resourcePath.equals( repositoryId ) )
+        {
+            resourcePath = "";
+        }
+        else if ( resourcePath.startsWith( repositoryId + "/" ) )
+        {
+            resourcePath = resourcePath.substring( repositoryId.length() + 1 );
+        }
+        for ( String segment : StringUtils.split( resourcePath, '/' ) )
+        {
+            if ( segment.startsWith( ArchivaDavResource.HIDDEN_PATH_PREFIX ) )
+            {
+                throw new DavException( HttpServletResponse.SC_NOT_FOUND );
+            }
+        }
+
         return archivaLocator;
     }
 

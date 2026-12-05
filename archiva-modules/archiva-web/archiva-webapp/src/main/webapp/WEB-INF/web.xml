@@ -32,6 +32,16 @@
   </context-param>
 
   <filter>
+    <filter-name>securityHeadersFilter</filter-name>
+    <filter-class>org.apache.archiva.web.security.SecurityHeadersFilter</filter-class>
+  </filter>
+
+  <filter-mapping>
+    <filter-name>securityHeadersFilter</filter-name>
+    <url-pattern>/*</url-pattern>
+  </filter-mapping>
+
+  <filter>
     <filter-name>encodingFilter</filter-name>
     <filter-class>org.springframework.web.filter.CharacterEncodingFilter</filter-class>
     <init-param>
