@@ -66,9 +66,10 @@ archiva_module(
 )
 
 # The module-wide skip_tests above excludes the tests that need the LDAP and JCR Spring contexts to stand up a real
-# user store and RBAC manager. These two hand the class under test a manager it can watch, which is the only way to
-# see who it asked and what it decided: the login answer for every basic-auth endpoint, and which store a granted
-# permission was written to.
+# user store and RBAC manager. The tests below hand the class under test a manager it can watch, which is the only
+# way to see who it asked and what it decided: the login answer for every basic-auth endpoint, which store a granted
+# permission was written to, what a locked administrator is left as at startup, and what a failed initialization
+# does to the next login.
 java_test(
     name = "org.apache.archiva.web.security.ArchivaUserManagerAuthenticatorLockoutTest",
     size = "small",
@@ -96,5 +97,43 @@ java_test(
         ":archiva-web-common",
         "//third_party/redback/redback-rbac-model",
         "@maven//:junit_junit",
+    ],
+)
+
+# The locked-admin check and the user manager authenticator both decide what happens to an account
+# the moment something about it is not quite right - locked at startup, or a store that cannot be
+# assembled. Each test pins one of those decisions with a store it can watch: the check must leave a
+# locked administrator locked and the violations list alone, and a failed initialization must refuse
+# the next login with a reason instead of an NPE.
+java_test(
+    name = "org.apache.archiva.web.security.ArchivaLockedAdminEnvironmentCheckTest",
+    size = "small",
+    srcs = [
+        "src/test/java/org/apache/archiva/web/security/ArchivaLockedAdminEnvironmentCheckTest.java",
+    ],
+    test_class = "org.apache.archiva.web.security.ArchivaLockedAdminEnvironmentCheckTest",
+    deps = [
+        ":archiva-web-common",
+        "//third_party/redback/redback-rbac-model",
+        "@maven//:junit_junit",
+        "@maven//:org_apache_archiva_redback_redback_integrations_security",
+        "@maven//:org_apache_archiva_redback_redback_users_api",
+    ],
+)
+
+java_test(
+    name = "org.apache.archiva.web.security.ArchivaUserManagerAuthenticatorInitTest",
+    size = "small",
+    srcs = [
+        "src/test/java/org/apache/archiva/web/security/ArchivaUserManagerAuthenticatorInitTest.java",
+    ],
+    test_class = "org.apache.archiva.web.security.ArchivaUserManagerAuthenticatorInitTest",
+    deps = [
+        ":archiva-web-common",
+        "//archiva-modules/archiva-base/archiva-repository-admin/archiva-repository-admin-api",
+        "@maven//:junit_junit",
+        "@maven//:org_apache_archiva_redback_redback_authentication_api",
+        "@maven//:org_apache_archiva_redback_redback_users_api",
+        "@maven//:org_springframework_spring_context",
     ],
 )

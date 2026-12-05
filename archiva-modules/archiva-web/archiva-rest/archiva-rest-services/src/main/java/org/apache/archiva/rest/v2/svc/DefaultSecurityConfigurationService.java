@@ -193,7 +193,15 @@ public class DefaultSecurityConfigurationService implements SecurityConfiguratio
         ldapConfig.setBaseGroupsDn( newConfig.getGroupsBaseDn( ) );
         ldapConfig.setHostName( newConfig.getHostName( ) );
         ldapConfig.setPort( newConfig.getPort( ) );
-        ldapConfig.setPassword( newConfig.getBindPassword( ) );
+        // A blank or masked bind password means "keep what is stored": reads hand out the mask
+        // instead of the credential and clients round-trip it, so copying it verbatim would
+        // overwrite the real password and break every LDAP bind (see #111).
+        String newBindPassword = newConfig.getBindPassword( );
+        if ( StringUtils.isNotEmpty( newBindPassword )
+            && !org.apache.archiva.admin.model.beans.LdapConfiguration.MASKED_PASSWORD.equals( newBindPassword ) )
+        {
+            ldapConfig.setPassword( newBindPassword );
+        }
         ldapConfig.setUseRoleNameAsGroup( newConfig.isUseRoleNameAsGroup( ) );
         ldapConfig.setWritable( newConfig.isWritable( ) );
         ldapConfig.setContextFactory( newConfig.getContextFactory( ) );
@@ -202,6 +210,28 @@ public class DefaultSecurityConfigurationService implements SecurityConfiguratio
         for ( Map.Entry<String, String> newProp : newConfig.getProperties( ).entrySet( ) )
         {
             props.put( newProp.getKey( ), newProp.getValue( ) );
+        }
+    }
+
+    /**
+     * Resolve a client-submitted bind password for connection checks: blank or the mask that
+     * reads hand out both mean "use the password that is stored", so a verification round-trip
+     * works without the credential ever being sent to the client (see #111).
+     */
+    private String resolveBindPassword( String submitted ) throws ArchivaRestServiceException
+    {
+        if ( StringUtils.isNotEmpty( submitted )
+            && !org.apache.archiva.admin.model.beans.LdapConfiguration.MASKED_PASSWORD.equals( submitted ) )
+        {
+            return submitted;
+        }
+        try
+        {
+            return redbackRuntimeConfigurationAdmin.getRedbackRuntimeConfiguration( ).getLdapConfiguration( ).getPassword( );
+        }
+        catch ( RepositoryAdminException e )
+        {
+            throw new ArchivaRestServiceException( ErrorMessage.of( REPOSITORY_ADMIN_ERROR, e.getMessage( ) ) );
         }
     }
 
@@ -493,7 +523,7 @@ public class DefaultSecurityConfigurationService implements SecurityConfiguratio
             LdapConnectionConfiguration ldapConnectionConfiguration =
                 new LdapConnectionConfiguration( ldapConfiguration.getHostName( ), ldapConfiguration.getPort( ),
                     ldapConfiguration.getBaseDn( ), ldapConfiguration.getContextFactory( ),
-                    ldapConfiguration.getBindDn( ), ldapConfiguration.getBindPassword( ),
+                    ldapConfiguration.getBindDn( ), resolveBindPassword( ldapConfiguration.getBindPassword( ) ),
                     ldapConfiguration.getAuthenticationMethod( ),
                     toProperties( ldapConfiguration.getProperties( ) ) );
             ldapConnectionConfiguration.setSsl( ldapConfiguration.isSslEnabled( ) );
@@ -532,7 +562,7 @@ public class DefaultSecurityConfigurationService implements SecurityConfiguratio
             LdapConnectionConfiguration ldapConnectionConfiguration = new LdapConnectionConfiguration( ldapConfiguration.getHostName( ), ldapConfiguration.getPort( ),
                 ldapConfiguration.getGroupsBaseDn( ),
                 ldapConfiguration.getContextFactory( ), ldapConfiguration.getBindDn( ),
-                ldapConfiguration.getBindPassword( ),
+                resolveBindPassword( ldapConfiguration.getBindPassword( ) ),
                 ldapConfiguration.getAuthenticationMethod( ),
                 toProperties( ldapConfiguration.getProperties( ) ) );
 
