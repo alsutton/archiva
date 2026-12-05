@@ -104,6 +104,11 @@ public class DefaultRedbackRuntimeConfigurationService
             RedbackRuntimeConfiguration redbackRuntimeConfiguration =
                 redbackRuntimeConfigurationAdmin.getRedbackRuntimeConfiguration();
 
+            // Never hand the LDAP bind password to a client. The admin layer returns a fresh copy
+            // per call, so masking it here is safe; the mask round-trips as "keep the stored
+            // password" on update (see #111).
+            maskLdapPassword( redbackRuntimeConfiguration );
+
             log.debug( "getRedbackRuntimeConfiguration -> {}", redbackRuntimeConfiguration );
 
             return redbackRuntimeConfiguration;
@@ -146,6 +151,21 @@ public class DefaultRedbackRuntimeConfigurationService
                     if (rbm.contains("ldap")) {
                         ldapConfigured = true;
                     }
+                }
+            }
+
+            // A blank or masked bind password means "keep what is stored": reads hand out the mask
+            // instead of the credential and clients round-trip it, so persisting it verbatim would
+            // overwrite the real password and break every LDAP bind (see #111). The posted bean is
+            // a fresh deserialized request body, so mutating it is safe.
+            if ( redbackRuntimeConfiguration.getLdapConfiguration() != null )
+            {
+                String submitted = redbackRuntimeConfiguration.getLdapConfiguration().getPassword();
+                if ( StringUtils.isBlank( submitted )
+                    || LdapConfiguration.MASKED_PASSWORD.equals( submitted ) )
+                {
+                    redbackRuntimeConfiguration.getLdapConfiguration()
+                        .setPassword( resolveStoredLdapPassword() );
                 }
             }
 
@@ -340,13 +360,26 @@ public class DefaultRedbackRuntimeConfigurationService
     public Boolean checkLdapConnection( LdapConfiguration ldapConfiguration )
         throws ArchivaRestServiceException
     {
+        // A blank or masked password means "use the stored one", so the UI can check a
+        // connection without ever holding the credential (see #111). Resolved up front so a
+        // storage failure surfaces as the error it is, not as a connection problem below.
+        String bindPassword;
+        try
+        {
+            bindPassword = resolveBindPassword( ldapConfiguration.getPassword() );
+        }
+        catch ( RepositoryAdminException e )
+        {
+            throw new ArchivaRestServiceException( e.getMessage(), e );
+        }
+
         LdapConnection ldapConnection = null;
         try
         {
             LdapConnectionConfiguration ldapConnectionConfiguration =
                 new LdapConnectionConfiguration( ldapConfiguration.getHostName(), ldapConfiguration.getPort(),
                                                  ldapConfiguration.getBaseDn(), ldapConfiguration.getContextFactory(),
-                                                 ldapConfiguration.getBindDn(), ldapConfiguration.getPassword(),
+                                                 ldapConfiguration.getBindDn(), bindPassword,
                                                  ldapConfiguration.getAuthenticationMethod(),
                                                  toProperties( ldapConfiguration.getExtraProperties() ) );
             ldapConnectionConfiguration.setSsl( ldapConfiguration.isSsl() );
@@ -361,7 +394,7 @@ public class DefaultRedbackRuntimeConfigurationService
                 new LdapConnectionConfiguration( ldapConfiguration.getHostName(), ldapConfiguration.getPort(),
                                                  ldapConfiguration.getBaseGroupsDn(),
                                                  ldapConfiguration.getContextFactory(), ldapConfiguration.getBindDn(),
-                                                 ldapConfiguration.getPassword(),
+                                                 bindPassword,
                                                  ldapConfiguration.getAuthenticationMethod(),
                                                  toProperties( ldapConfiguration.getExtraProperties() ) );
 
@@ -400,6 +433,42 @@ public class DefaultRedbackRuntimeConfigurationService
         }
 
         return Boolean.TRUE;
+    }
+
+    /**
+     * Replace the real bind password with the mask in a configuration snapshot that is about to
+     * be logged or returned to a client (see #111).
+     */
+    private void maskLdapPassword( RedbackRuntimeConfiguration configuration )
+    {
+        if ( configuration != null && configuration.getLdapConfiguration() != null
+            && StringUtils.isNotEmpty( configuration.getLdapConfiguration().getPassword() ) )
+        {
+            configuration.getLdapConfiguration().setPassword( LdapConfiguration.MASKED_PASSWORD );
+        }
+    }
+
+    /**
+     * Resolve a client-submitted bind password: blank or the mask that reads hand out both mean
+     * "use the password that is stored" (see #111). Anything else is a new credential and is
+     * returned verbatim.
+     */
+    private String resolveBindPassword( String submitted )
+        throws RepositoryAdminException
+    {
+        if ( StringUtils.isNotBlank( submitted ) && !LdapConfiguration.MASKED_PASSWORD.equals( submitted ) )
+        {
+            return submitted;
+        }
+        return resolveStoredLdapPassword();
+    }
+
+    private String resolveStoredLdapPassword()
+        throws RepositoryAdminException
+    {
+        org.apache.archiva.admin.model.beans.LdapConfiguration stored =
+            redbackRuntimeConfigurationAdmin.getRedbackRuntimeConfiguration().getLdapConfiguration();
+        return stored == null ? null : stored.getPassword();
     }
 
     private Properties toProperties( Map<String, String> map )

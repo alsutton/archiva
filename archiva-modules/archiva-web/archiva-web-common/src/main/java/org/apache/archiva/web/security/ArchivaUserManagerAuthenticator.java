@@ -79,18 +79,23 @@ public class ArchivaUserManagerAuthenticator
             List<String> userManagerImpls =
                 redbackRuntimeConfigurationAdmin.getRedbackRuntimeConfiguration().getUserManagerImpls();
 
-            userManagers = new ArrayList<>( userManagerImpls.size() );
+            List<UserManager> managers = new ArrayList<>( userManagerImpls.size() );
 
             for ( String beanId : userManagerImpls )
             {
-                userManagers.add( applicationContext.getBean( "userManager#" + beanId, UserManager.class ) );
+                managers.add( applicationContext.getBean( "userManager#" + beanId, UserManager.class ) );
             }
+            // all-or-nothing: a failed initialization must not leave a half-built list behind
+            userManagers = managers;
             valid=true;
         }
         catch ( RepositoryAdminException e )
         {
-            log.error( "Error during repository initialization {}", e.getMessage(), e );
-            // throw new AuthenticationException( e.getMessage(), e );
+            // Fail fast. This used to log and carry on with userManagers unset, so every login then
+            // NPE'd on the loop in authenticate() and the real cause - an unusable user store config -
+            // surfaced only as an opaque authentication failure (see #102).
+            log.error( "Error during repository initialization", e );
+            throw new AuthenticationException( "Unable to initialize the Archiva user manager authenticator", e );
         }
     }
 
@@ -103,13 +108,23 @@ public class ArchivaUserManagerAuthenticator
         String username = null;
         Exception resultException = null;
         PasswordBasedAuthenticationDataSource source = (PasswordBasedAuthenticationDataSource) ds;
+
+        if ( userManagers == null )
+        {
+            // initialize() failed or never ran; say so instead of NPE-ing once per login attempt
+            // (see #102).
+            throw new AuthenticationException( "The Archiva user manager authenticator is not initialized" );
+        }
+
         List<AuthenticationFailureCause> authnResultErrors = new ArrayList<>();
 
         for ( UserManager userManager : userManagers )
         {
             try
             {
-                log.debug( "Authenticate: {} with userManager: {}", source, userManager.getId() );
+                // Name the account, never the data source: PasswordBasedAuthenticationDataSource's
+                // toString carries the password, which must not reach the log (see #102).
+                log.debug( "Authenticate: {} with userManager: {}", source.getUsername(), userManager.getId() );
                 User user = userManager.findUser( source.getUsername() );
                 username = user.getUsername();
 
@@ -212,9 +227,9 @@ public class ArchivaUserManagerAuthenticator
             }
             catch ( Exception e )
             {
-                log.warn( "Login for user {} and userManager {} failed, message: {}", source.getUsername(),
-                          userManager.getId(), e.getMessage() );
-                e.printStackTrace();
+                // the stack trace belongs in the log, not on stdout (see #102)
+                log.error( "Login for user {} and userManager {} failed", source.getUsername(),
+                           userManager.getId(), e );
                 resultException = e;
                 authnResultErrors.add( new AuthenticationFailureCause( AuthenticationConstants.AUTHN_RUNTIME_EXCEPTION,
                                                                        "Login for user " + source.getUsername()

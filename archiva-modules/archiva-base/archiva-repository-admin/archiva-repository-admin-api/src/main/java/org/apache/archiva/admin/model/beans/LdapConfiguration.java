@@ -34,6 +34,15 @@ public class LdapConfiguration
     implements Serializable
 {
 
+    /**
+     * Placeholder that read APIs return in place of the real bind password, so the credential never
+     * travels to clients or into their caches. Write APIs treat this value - or a blank - as "keep the
+     * password that is stored"; anything else is a new credential.
+     *
+     * @see <a href="https://github.com/alsutton/archiva/issues/111">issue #111</a>
+     */
+    public static final String MASKED_PASSWORD = "********";
+
 
     /**
      * The LDAP host.

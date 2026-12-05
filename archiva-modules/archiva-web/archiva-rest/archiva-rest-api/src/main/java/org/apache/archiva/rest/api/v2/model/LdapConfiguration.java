@@ -35,6 +35,7 @@ package org.apache.archiva.rest.api.v2.model;/*
  */
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import org.apache.commons.lang3.StringUtils;
 
 import javax.xml.bind.annotation.XmlRootElement;
 import java.io.Serializable;
@@ -79,7 +80,11 @@ public class LdapConfiguration implements Serializable, RestModel
         newCfg.setBaseDn( ldapConfiguration.getBaseDn( ) );
         newCfg.setGroupsBaseDn( ldapConfiguration.getBaseGroupsDn() );
         newCfg.setBindDn( ldapConfiguration.getBindDn() );
-        newCfg.setBindPassword( ldapConfiguration.getPassword() );
+        // Never hand the real bind password to a client. The mask round-trips as "unchanged" on
+        // write (see DefaultSecurityConfigurationService.updateConfig and issue #111).
+        newCfg.setBindPassword( StringUtils.isNotEmpty( ldapConfiguration.getPassword() )
+            ? org.apache.archiva.admin.model.beans.LdapConfiguration.MASKED_PASSWORD
+            : "" );
         newCfg.setBindAuthenticatorEnabled( ldapConfiguration.isBindAuthenticatorEnabled() );
         newCfg.setHostName( ldapConfiguration.getHostName( ) );
         newCfg.setSslEnabled( ldapConfiguration.isSsl() );
@@ -315,7 +320,9 @@ public class LdapConfiguration implements Serializable, RestModel
         sb.append( ", base_dn='" ).append( baseDn ).append( '\'' );
         sb.append( ", groups_base_dn='" ).append( groupsBaseDn ).append( '\'' );
         sb.append( ", bind_dn='" ).append( bindDn ).append( '\'' );
-        sb.append( ", bind_password='" ).append( bindPassword ).append( '\'' );
+        // Never print the bind password itself - the field carries either the mask or a
+        // client-submitted value, and neither belongs in a log line (see #111).
+        sb.append( ", bind_password=" ).append( StringUtils.isEmpty( bindPassword ) ? "<not set>" : "<set>" );
         sb.append( ", authentication_method='" ).append( authenticationMethod ).append( '\'' );
         sb.append( ", bind_authenticator_enabled=" ).append( bindAuthenticatorEnabled );
         sb.append( ", use_role_name_as_group=" ).append( useRoleNameAsGroup );

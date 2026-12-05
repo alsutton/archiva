@@ -94,64 +94,74 @@ public class ArchivaLockedAdminEnvironmentCheck
     }
 
     /**
-     * This environment check will unlock system administrator accounts that are locked on the restart of the
-     * application when the environment checks are processed.
+     * Reports system administrator accounts that are locked, and leaves them locked.
      *
-     * @param violations
+     * <p>
+     * This check used to unlock every locked administrator at startup. That quietly undid the brute-force
+     * lockout on every restart: an attacker who drove the lock only had to wait for the next deploy, and the
+     * only trace was a single info line. The lock now survives restarts, and unlocking is the explicit
+     * operator action it always should have been - user management UI, or the redback
+     * {@code userService/unlockUser} endpoint. This check exists so the locked accounts are named loudly in
+     * the log at startup instead.
+     *
+     * <p>
+     * The violations list is deliberately left untouched: a locked administrator is a state to report, not a
+     * condition that should keep the whole server from starting.
+     *
+     * @param violations unused, see above
      */
     @Override
     public void validateEnvironment( List<String> violations )
     {
-        if ( !checked )
+        if ( checked )
         {
+            return;
+        }
+        checked = true;
+
+        List<String> roles = new ArrayList<>();
+        roles.add( RedbackRoleConstants.SYSTEM_ADMINISTRATOR_ROLE );
+
+        List<? extends UserAssignment> systemAdministrators;
+        try
+        {
+            systemAdministrators = rbacManager.getUserAssignmentsForRoles( roles );
+        }
+        catch ( RbacManagerException e )
+        {
+            log.warn( "Exception when checking for locked admin users: {}", e.getMessage(), e );
+            return;
+        }
+
+        for ( UserAssignment userAssignment : systemAdministrators )
+        {
+            String principal = userAssignment.getPrincipal();
 
             for ( UserManager userManager : userManagers )
             {
-                if ( userManager.isReadOnly() )
-                {
-                    continue;
-                }
-                List<String> roles = new ArrayList<>();
-                roles.add( RedbackRoleConstants.SYSTEM_ADMINISTRATOR_ROLE );
-
-                List<? extends UserAssignment> systemAdminstrators;
                 try
                 {
-                    systemAdminstrators = rbacManager.getUserAssignmentsForRoles( roles );
+                    User admin = userManager.findUser( principal );
 
-                    for ( UserAssignment userAssignment : systemAdminstrators )
+                    if ( admin.isLocked() )
                     {
-                        try
-                        {
-                            User admin = userManager.findUser( userAssignment.getPrincipal() );
-
-                            if ( admin.isLocked() )
-                            {
-                                log.info( "Unlocking system administrator: {}", admin.getUsername() );
-                                admin.setLocked( false );
-                                userManager.updateUser( admin );
-                            }
-                        }
-                        catch ( UserNotFoundException ne )
-                        {
-                            log.warn( "Dangling UserAssignment -> {}", userAssignment.getPrincipal() );
-                        }
-                        catch ( UserManagerException e )
-                        {
-                            log.warn( "fail to find user {} for admin unlock check: {}", userAssignment.getPrincipal(),
-                                      e.getMessage() );
-                        }
+                        // Name the account and the way out; do not touch it (see #95).
+                        log.warn( "System administrator '{}' is locked: logins will be refused until an "
+                                + "administrator unlocks the account explicitly (user management UI, or the "
+                                + "redback userService unlock endpoint). Archiva does not unlock accounts at "
+                                + "startup.", admin.getUsername() );
                     }
                 }
-                catch ( RbacManagerException e )
+                catch ( UserNotFoundException ne )
                 {
-                    log.warn( "Exception when checking for locked admin user: {}", e.getMessage(), e );
+                    // Not every store knows every principal; the other managers get their turn below.
+                    log.debug( "User '{}' not found in user manager {}", principal, userManager.getId() );
                 }
-
-                checked = true;
+                catch ( UserManagerException e )
+                {
+                    log.warn( "fail to find user {} for admin lock check: {}", principal, e.getMessage() );
+                }
             }
-
         }
-
     }
 }

@@ -156,3 +156,27 @@ java_test(
         "@maven//:junit_junit",
     ],
 )
+
+# The LDAP bind password is the one secret the runtime configuration carries. These tests hand both
+# REST generations an admin layer that remembers what was posted and a connection factory that
+# records what it was asked to bind with, so the contract is checkable without a directory server:
+# reads hand out a mask, a mask (or a blank) on the way back keeps the stored password, and a
+# genuinely new password is stored as given.
+java_test(
+    name = "org.apache.archiva.rest.services.LdapPasswordMaskingTest",
+    size = "small",
+    srcs = [
+        "src/test/java/org/apache/archiva/rest/services/LdapPasswordMaskingTest.java",
+    ],
+    test_class = "org.apache.archiva.rest.services.LdapPasswordMaskingTest",
+    deps = [
+        ":archiva-rest-services",
+        "//archiva-modules/archiva-base/archiva-repository-admin/archiva-repository-admin-api",
+        "//archiva-modules/archiva-web/archiva-rest/archiva-rest-api",
+        "//third_party/archiva-components/spring-cache-api",
+        "@maven//:jakarta_ws_rs_jakarta_ws_rs_api",
+        "@maven//:junit_junit",
+        "@maven//:org_apache_archiva_redback_redback_common_ldap",
+        "@maven//:org_springframework_spring_context",
+    ],
+)
