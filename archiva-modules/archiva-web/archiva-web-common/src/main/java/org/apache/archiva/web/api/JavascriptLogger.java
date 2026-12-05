@@ -39,35 +39,35 @@ public interface JavascriptLogger
     @Path( "trace" )
     @Produces( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
     @Consumes( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
-    @RedbackAuthorization( noRestriction = true, noPermission = true)
+    @RedbackAuthorization( noPermission = true)
     Boolean trace( JavascriptLog javascriptLog );
 
     @PUT
     @Path( "debug" )
     @Produces( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
     @Consumes( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
-    @RedbackAuthorization( noRestriction = true, noPermission = true)
+    @RedbackAuthorization( noPermission = true)
     Boolean debug( JavascriptLog javascriptLog );
 
     @PUT
     @Path( "info" )
     @Produces( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
     @Consumes( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
-    @RedbackAuthorization( noRestriction = true, noPermission = true)
+    @RedbackAuthorization( noPermission = true)
     Boolean info( JavascriptLog javascriptLog );
 
     @PUT
     @Path( "warn" )
     @Produces( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
     @Consumes( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
-    @RedbackAuthorization( noRestriction = true, noPermission = true)
+    @RedbackAuthorization( noPermission = true)
     Boolean warn( JavascriptLog javascriptLog );
 
     @PUT
     @Path( "error" )
     @Produces( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
     @Consumes( { MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML } )
-    @RedbackAuthorization( noRestriction = true, noPermission = true)
+    @RedbackAuthorization( noPermission = true)
     Boolean error( JavascriptLog javascriptLog );
 
 }
