@@ -1245,7 +1245,19 @@ public class DefaultRepositoriesService
     @Override
     public StringList getRunningRemoteDownloadIds()
     {
-        return new StringList( downloadRemoteIndexScheduler.getRunningRemoteDownloadIds() );
+        // the endpoint carries noPermission=true, so the repository ids it returns must be
+        // restricted to the ones the caller may observe, or any authenticated user learns which
+        // repositories are busy (see #113)
+        List<String> observableRepos = getObservableRepos();
+        List<String> runningIds = new ArrayList<>();
+        for ( String repositoryId : downloadRemoteIndexScheduler.getRunningRemoteDownloadIds() )
+        {
+            if ( observableRepos.contains( repositoryId ) )
+            {
+                runningIds.add( repositoryId );
+            }
+        }
+        return new StringList( runningIds );
     }
 
     public RepositorySessionFactory getRepositorySessionFactory()

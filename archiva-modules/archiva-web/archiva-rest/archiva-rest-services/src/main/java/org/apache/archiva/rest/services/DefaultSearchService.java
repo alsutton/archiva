@@ -386,9 +386,16 @@ public class DefaultSearchService
                 searchField.setVersion( version );
             }
             searchField.setClassifier( classifier );
-            List<String> userRepos = getObservablesRepoIds().getStrings();
-            searchField.setRepositories(
-                StringUtils.isEmpty( repositoryId ) ? userRepos : Arrays.asList( repositoryId ) );
+            // the caller-supplied repository id must not widen the observable set (see #109), and an
+            // empty result must not reach the indexer, which reads an empty repository list as
+            // "search every index"
+            List<String> repositories = restrictToObservableRepos(
+                StringUtils.isEmpty( repositoryId ) ? null : Arrays.asList( repositoryId ) );
+            if ( repositories.isEmpty() )
+            {
+                return Response.status( Response.Status.NO_CONTENT ).build();
+            }
+            searchField.setRepositories( repositories );
             searchField.setExactSearch( true );
             SearchResults searchResults = repositorySearch.search( getPrincipal(), searchField, null );
             List<Artifact> artifacts = getArtifacts( searchResults );
