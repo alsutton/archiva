@@ -156,3 +156,20 @@ java_test(
         "@maven//:junit_junit",
     ],
 )
+# Issue #107: the fileLocationExists endpoint was an arbitrary-path existence oracle.
+# The scoping logic is pure request-handling (no Redback, no index), so like the other
+# hand-wired tests above it runs even though module-wide tests stay excluded.
+java_test(
+    name = "org.apache.archiva.rest.services.ManagedRepositoriesServiceFileStatusScopeTest",
+    size = "small",
+    srcs = [
+        "src/test/java/org/apache/archiva/rest/services/ManagedRepositoriesServiceFileStatusScopeTest.java",
+    ],
+    test_class = "org.apache.archiva.rest.services.ManagedRepositoriesServiceFileStatusScopeTest",
+    deps = [
+        ":archiva-rest-services",
+        "//archiva-modules/archiva-base/archiva-repository-admin/archiva-repository-admin-api",
+        "//archiva-modules/archiva-web/archiva-rest/archiva-rest-api",
+        "@maven//:junit_junit",
+    ],
+)

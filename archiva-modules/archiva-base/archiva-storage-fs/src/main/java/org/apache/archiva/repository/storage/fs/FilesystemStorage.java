@@ -38,6 +38,9 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.function.Consumer;
 
 /**
@@ -75,7 +78,58 @@ public class FilesystemStorage implements RepositoryStorage {
         {
             throw new IOException("Path navigation out of allowed scope: "+path);
         }
-        return assetPath;
+        // Containment must hold for the *resolved* path as well: a symlink placed inside the
+        // repository tree must not be able to redirect reads or writes outside of it. Both
+        // sides are compared in resolved space; the stored base is re-resolved in case an
+        // ancestor of the repository changed since construction.
+        Path realPath = resolveRealPathWithinBase(assetPath);
+        if (!realPath.startsWith(basePath.toRealPath()))
+        {
+            throw new IOException("Path navigation out of allowed scope: "+path);
+        }
+        return realPath;
+    }
+
+    /**
+     * Resolves the symlinks in {@code candidate} so that the returned path refers to the same
+     * file without any symlink component. For an existing entry this is a single {@code
+     * toRealPath()}; for a not-yet-existing target the deepest existing ancestor is resolved
+     * and the missing tail re-appended. A dangling symlink in the path cannot be resolved to a
+     * real location and is rejected rather than passed through, so an {@code open()} on it
+     * cannot create a file outside the base directory.
+     */
+    private Path resolveRealPathWithinBase(Path candidate) throws IOException {
+        try {
+            return candidate.toRealPath();
+        } catch (NoSuchFileException notYetThere) {
+            // target does not exist (yet); fall through and resolve the deepest existing ancestor
+        }
+        Deque<Path> missing = new ArrayDeque<>();
+        Path current = candidate;
+        while (current != null && !entryExists(current)) {
+            missing.addFirst(current);
+            current = current.getParent();
+        }
+        if (current == null) {
+            // nothing exists up to the filesystem root; the lexical containment check above
+            // is all we can verify
+            return candidate;
+        }
+        Path real = current.toRealPath();
+        for (Path segment : missing) {
+            real = real.resolve(segment.getFileName());
+        }
+        return real;
+    }
+
+    /** True if a filesystem entry exists at {@code path}, without following a symlink at it. */
+    private static boolean entryExists(Path path) {
+        try {
+            Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     @Override
@@ -307,11 +361,13 @@ public class FilesystemStorage implements RepositoryStorage {
      */
     @Override
     public void updateLocation(URI newLocation) throws IOException {
-        Path newPath = PathUtil.getPathFromUri(newLocation).toAbsolutePath();
+        Path newPath = PathUtil.getPathFromUri(newLocation).toAbsolutePath().normalize();
         if (!Files.exists(newPath)) {
             Files.createDirectories(newPath);
         }
-        basePath = newPath;
+        // Same anchoring as the constructor: the base path must be a real, symlink-free path,
+        // otherwise containment checks against it would be lexical only.
+        basePath = newPath.toRealPath();
         if (fileLockManager!=null) {
             fileLockManager.clearLockFiles();
         }
@@ -323,7 +379,7 @@ public class FilesystemStorage implements RepositoryStorage {
         try {
             return new FilesystemAsset(this, path, getAssetPath(path), basePath);
         } catch (IOException e) {
-            throw new IllegalArgumentException("Path navigates outside of base directory "+path);
+            throw new IllegalArgumentException("Path navigates outside of base directory "+path, e);
         }
     }
 
@@ -339,7 +395,7 @@ public class FilesystemStorage implements RepositoryStorage {
         try {
             return new FilesystemAsset(this, path, getAssetPath(path), basePath, container);
         } catch (IOException e) {
-            throw new IllegalArgumentException("Path navigates outside of base directory "+path);
+            throw new IllegalArgumentException("Path navigates outside of base directory "+path, e);
         }
     }
 

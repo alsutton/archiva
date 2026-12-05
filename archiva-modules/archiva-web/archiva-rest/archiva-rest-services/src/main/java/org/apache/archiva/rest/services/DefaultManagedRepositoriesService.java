@@ -39,6 +39,8 @@ import org.springframework.stereotype.Service;
 import javax.inject.Inject;
 import javax.ws.rs.core.Response;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
 import java.util.Collections;
@@ -159,7 +161,70 @@ public class DefaultManagedRepositoriesService
         throws ArchivaRestServiceException
     {
         String location = repositoryCommonValidator.removeExpressions( fileLocation );
-        return new FileStatus( Files.exists( Paths.get( location ) ) );
+        Path candidate;
+        try
+        {
+            candidate = Paths.get( location ).toAbsolutePath().normalize();
+        }
+        catch ( InvalidPathException e )
+        {
+            // malformed input used to surface as an unhandled 500
+            throw new ArchivaRestServiceException( "Invalid file location: " + fileLocation, 400, e );
+        }
+        if ( !isWithinConfiguredRepository( candidate ) )
+        {
+            // This endpoint must not become an existence oracle for arbitrary server paths:
+            // only locations under a configured managed repository are probed. Anything else
+            // reports "not exists" without touching the filesystem.
+            log.debug( "Refusing fileLocationExists probe outside configured repositories: {}", location );
+            return new FileStatus( false );
+        }
+        return new FileStatus( Files.exists( candidate ) );
+    }
+
+    /**
+     * True if {@code candidate} is (or lives under) the location of one of the configured
+     * managed repositories. Repository locations may carry {@code ${appserver.*}}
+     * expressions, so they are expanded the same way the probed location is.
+     */
+    private boolean isWithinConfiguredRepository( Path candidate )
+        throws ArchivaRestServiceException
+    {
+        List<ManagedRepository> repos;
+        try
+        {
+            repos = managedRepositoryAdmin.getManagedRepositories();
+        }
+        catch ( RepositoryAdminException e )
+        {
+            throw new ArchivaRestServiceException( e.getMessage(), e );
+        }
+        if ( repos == null )
+        {
+            return false;
+        }
+        for ( ManagedRepository repo : repos )
+        {
+            String repoLocation = repositoryCommonValidator.removeExpressions( repo.getLocation() );
+            if ( StringUtils.isEmpty( repoLocation ) )
+            {
+                continue;
+            }
+            try
+            {
+                Path root = Paths.get( repoLocation ).toAbsolutePath().normalize();
+                if ( candidate.startsWith( root ) )
+                {
+                    return true;
+                }
+            }
+            catch ( InvalidPathException e )
+            {
+                // a repository with an unparseable location authorizes nothing
+                log.debug( "Skipping repository {} with unparseable location {}", repo.getId(), repoLocation );
+            }
+        }
+        return false;
     }
 
     @Override
