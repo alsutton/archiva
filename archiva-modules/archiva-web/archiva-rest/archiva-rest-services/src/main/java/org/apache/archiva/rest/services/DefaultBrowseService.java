@@ -114,14 +114,18 @@ public class DefaultBrowseService
         //       it is located here to avoid the content repository implementation needing to do too much for what
         //       is essentially presentation code
         Set<String> namespacesToCollapse = new LinkedHashSet<String>();
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -165,14 +169,18 @@ public class DefaultBrowseService
 
         Set<String> projects = new LinkedHashSet<>();
 
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         Set<String> namespaces;
         try
@@ -242,17 +250,21 @@ public class DefaultBrowseService
     }
 
     private Collection<String> getVersions( List<String> selectedRepos, String groupId, String artifactId )
-        throws MetadataResolutionException
+        throws MetadataResolutionException, ArchivaRestServiceException
 
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -545,14 +557,18 @@ public class DefaultBrowseService
     {
         List<ProjectVersionReference> references = new ArrayList<>();
         // TODO: what if we get duplicates across repositories?
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -644,14 +660,18 @@ public class DefaultBrowseService
 
         projectVersionMetadata.addFacet( metadataFacet );
 
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
 
         try
@@ -701,14 +721,18 @@ public class DefaultBrowseService
             return new ActionStatus( true );
         }
 
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
 
         try
@@ -810,7 +834,9 @@ public class DefaultBrowseService
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            log.error( "Unable to access the metadata repository", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository",
+                                                   Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), e );
         }
 
         return artifactDownloadInfos;
@@ -984,14 +1010,18 @@ public class DefaultBrowseService
     public List<Artifact> getArtifacts( String repositoryId )
         throws ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -1013,14 +1043,18 @@ public class DefaultBrowseService
     public List<Artifact> getArtifactsByProjectVersionMetadata( String key, String value, String repositoryId )
         throws ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -1046,14 +1080,18 @@ public class DefaultBrowseService
     public List<Artifact> getArtifactsByMetadata( String key, String value, String repositoryId )
         throws ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -1079,14 +1117,18 @@ public class DefaultBrowseService
     public List<Artifact> getArtifactsByProperty( String key, String value, String repositoryId )
         throws ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -1151,14 +1193,18 @@ public class DefaultBrowseService
     public List<Artifact> searchArtifacts( String key, String text, String repositoryId, Boolean exact )
         throws ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {

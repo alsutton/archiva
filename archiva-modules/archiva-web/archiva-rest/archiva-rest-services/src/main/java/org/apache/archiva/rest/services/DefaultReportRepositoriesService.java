@@ -98,15 +98,20 @@ public class DefaultReportRepositoriesService
     }
 
     private List<RepositoryStatistics> getMultipleRepositoriesReport( List<String> repositoriesId, int rowCount )
+        throws ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -134,15 +139,20 @@ public class DefaultReportRepositoriesService
 
     private List<RepositoryStatistics> getUniqueRepositoryReport( String repositoryId, int rowCount, Date startDate,
                                                                   Date endDate )
+        throws ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
@@ -174,14 +184,18 @@ public class DefaultReportRepositoriesService
     public List<RepositoryProblemFacet> getHealthReport( String repository, String groupId, int rowCount )
         throws ArchivaRestServiceException
     {
-        RepositorySession repositorySession = null;
+        RepositorySession repositorySession;
         try
         {
             repositorySession = repositorySessionFactory.createSession();
         }
         catch ( MetadataRepositoryException e )
         {
-            e.printStackTrace( );
+            // Fail closed: proceeding with a null session below dereferenced it and turned a
+            // storage failure into an opaque NPE, and the stack trace went to stdout instead
+            // of the log (see #103).
+            log.error( "Unable to create a metadata repository session", e );
+            throw new ArchivaRestServiceException( "Unable to access the metadata repository", e );
         }
         try
         {
