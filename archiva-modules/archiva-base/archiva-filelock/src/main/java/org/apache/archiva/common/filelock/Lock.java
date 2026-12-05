@@ -81,7 +81,9 @@ public class Lock implements Closeable
 
     public boolean isShared()
     {
-        return this.fileLock.isValid() && this.fileLock.isShared();
+        // null-safe: the single-argument constructor produces a lock without a channel or
+        // FileLock (the skip-locking path), and dereferencing there is an NPE (see #96)
+        return this.fileLock != null && this.fileLock.isValid() && this.fileLock.isShared();
     }
 
     public boolean isValid()
@@ -129,7 +131,17 @@ public class Lock implements Closeable
 
     }
 
-    protected void openLock( boolean write, boolean timeout )
+    /**
+     * Opens the OS-level lock on the file.
+     *
+     * @param write   whether the lock is exclusive
+     * @param timeout when {@code true}, a non-blocking {@code tryLock} is used and a lock that
+     *                could not be acquired immediately is <em>not</em> treated as acquired
+     * @return whether the lock was acquired; {@code false} only when {@code timeout} is set and
+     *         another process holds the lock (see #98 — a {@code null} {@code tryLock} result
+     *         used to be reported as an acquired lock)
+     */
+    protected boolean openLock( boolean write, boolean timeout )
         throws IOException
     {
         fileClients.put( Thread.currentThread(), new AtomicInteger( 1 ) );
@@ -138,12 +150,17 @@ public class Lock implements Closeable
             ? fileChannel.tryLock( 0L, Long.MAX_VALUE, write ? false : true )
             : fileChannel.lock( 0L, Long.MAX_VALUE, write ? false : true );
 
+        return this.fileLock != null;
     }
 
 
 
     private void closeQuietly( Closeable closeable )
     {
+        if ( closeable == null )
+        {
+            return;
+        }
         try
         {
             closeable.close();
