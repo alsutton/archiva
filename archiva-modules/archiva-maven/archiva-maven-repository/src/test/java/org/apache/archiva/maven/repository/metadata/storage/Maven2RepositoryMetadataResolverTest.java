@@ -53,10 +53,13 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import java.io.IOException;
 import java.net.URL;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -128,7 +131,9 @@ public class Maven2RepositoryMetadataResolverTest
         c.setVersion("2.0");
         testRepo = new ManagedRepositoryConfiguration();
         testRepo.setId( TEST_REPO_ID );
-        testRepo.setLocation( Paths.get( "target/test-repository" ).toAbsolutePath().toString() );
+        Path repoDir = Paths.get( "target/test-repository" ).toAbsolutePath();
+        materializeTestRepository( repoDir );
+        testRepo.setLocation( repoDir.toString() );
         testRepo.setReleases( true );
         testRepo.setSnapshots( true );
         c.addManagedRepository( testRepo );
@@ -814,6 +819,53 @@ public class Maven2RepositoryMetadataResolverTest
         FileUtils.copyDirectory( src.toFile(), dest.toFile() );
         assertTrue( Files.exists(dest) );
         return dest;
+    }
+
+    /**
+     * Bazel stages the test repository fixture ({@code //:target-test-repository}) into the
+     * runfiles tree, where every file is a symlink into the output tree. FilesystemStorage now
+     * resolves asset paths and refuses anything that lands outside the repository, so replace
+     * each symlink with a real copy of its target before the repository is used. Under Maven
+     * the fixture directory holds real files and this is a no-op.
+     */
+    private static void materializeTestRepository( Path repo )
+        throws IOException
+    {
+        if ( !Files.exists( repo ) )
+        {
+            return;
+        }
+        List<Path> links = new ArrayList<>();
+        Files.walkFileTree( repo, new SimpleFileVisitor<Path>()
+        {
+            @Override
+            public FileVisitResult visitFile( Path file, BasicFileAttributes attrs )
+                throws IOException
+            {
+                if ( Files.isSymbolicLink( file ) )
+                {
+                    links.add( file );
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        } );
+        for ( Path link : links )
+        {
+            Path target = Files.readSymbolicLink( link );
+            if ( !target.isAbsolute() )
+            {
+                target = link.getParent().resolve( target ).normalize();
+            }
+            Files.delete( link );
+            if ( Files.isDirectory( target ) )
+            {
+                FileUtils.copyDirectory( target.toFile(), link.toFile() );
+            }
+            else
+            {
+                Files.copy( target, link );
+            }
+        }
     }
 
 }

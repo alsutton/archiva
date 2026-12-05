@@ -21,6 +21,7 @@ package org.apache.archiva.proxy.base;
 import org.apache.archiva.checksum.ChecksumAlgorithm;
 import org.apache.archiva.checksum.ChecksumUtil;
 import org.apache.archiva.common.filelock.FileLockManager;
+import org.apache.archiva.common.utils.PathLockRegistry;
 import org.apache.archiva.common.utils.PathUtil;
 import org.apache.archiva.components.taskqueue.TaskQueueException;
 import org.apache.archiva.configuration.provider.ArchivaConfiguration;
@@ -68,8 +69,10 @@ import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -77,6 +80,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 public abstract class DefaultRepositoryProxyHandler implements RepositoryProxyHandler {
 
@@ -515,14 +519,17 @@ public abstract class DefaultRepositoryProxyHandler implements RepositoryProxyHa
         {
             throw new ProxyException( e.getMessage(), e );
         }
+        // Canonicalize before the URL is built and before the whitelist/blacklist run, so the
+        // upstream request, the ACL match, and the local cache key all agree on one path.
+        String canonicalRemotePath = canonicalizeRemotePath( remotePath );
         if ( !url.endsWith( "/" ) )
         {
             url = url + "/";
         }
-        if (remotePath.startsWith( "/" )) {
-            url = url + remotePath.substring( 1 );
+        if (canonicalRemotePath.startsWith( "/" )) {
+            url = url + canonicalRemotePath.substring( 1 );
         } else {
-            url = url + remotePath;
+            url = url + canonicalRemotePath;
         }
         requestProperties.setProperty( "url", url );
 
@@ -530,18 +537,18 @@ public abstract class DefaultRepositoryProxyHandler implements RepositoryProxyHa
         if ( CollectionUtils.isNotEmpty( connector.getWhitelist() ) )
         {
             // Path must belong to whitelist.
-            if ( !matchesPattern( remotePath, connector.getWhitelist() ) )
+            if ( !matchesPattern( canonicalRemotePath, connector.getWhitelist() ) )
             {
                 log.debug( "Path [{}] is not part of defined whitelist (skipping transfer from repository [{}]).",
-                           remotePath, remoteRepository.getId() );
+                           canonicalRemotePath, remoteRepository.getId() );
                 return null;
             }
         }
 
         // Is target path part of blacklist?
-        if ( matchesPattern( remotePath, connector.getBlacklist() ) )
+        if ( matchesPattern( canonicalRemotePath, connector.getBlacklist() ) )
         {
-            log.debug( "Path [{}] is part of blacklist (skipping transfer from repository [{}]).", remotePath,
+            log.debug( "Path [{}] is part of blacklist (skipping transfer from repository [{}]).", canonicalRemotePath,
                        remoteRepository.getId() );
             return null;
         }
@@ -584,7 +591,7 @@ public abstract class DefaultRepositoryProxyHandler implements RepositoryProxyHa
         try
         {
 
-            transferResources( connector, remoteRepository, tmpResource,tmpChecksumFiles , url, remotePath,
+            transferResources( connector, remoteRepository, tmpResource,tmpChecksumFiles , url, canonicalRemotePath,
                 resource, workingDirectory, repository );
 
             // Handle post-download policies.
@@ -604,13 +611,22 @@ public abstract class DefaultRepositoryProxyHandler implements RepositoryProxyHa
 
             if ( resource != null )
             {
-                synchronized ( resource.getPath().intern() )
+                // Serialize the promotion of this artifact on its canonical target path. The
+                // lock key is the resolved path (not the raw string), and the registry is
+                // striped, so no interned-string monitor is retained per artifact.
+                ReentrantLock promotionLock = promotionLockFor( resource );
+                promotionLock.lock();
+                try
                 {
                     StorageAsset directory = resource.getParent();
                     for (int i=0; i<tmpChecksumFiles.length; i++) {
                         moveFileIfExists( tmpChecksumFiles[i], directory );
                     }
                     moveFileIfExists( tmpResource, directory );
+                }
+                finally
+                {
+                    promotionLock.unlock();
                 }
             }
         }
@@ -666,6 +682,64 @@ public abstract class DefaultRepositoryProxyHandler implements RepositoryProxyHa
             StorageAsset newLocation = directory.getStorage().getAsset( directory.getPath()+ "/" + fileToMove.getName());
             moveTempToTarget( fileToMove, newLocation );
         }
+    }
+
+    /**
+     * Returns the lock serializing promotion of {@code resource} within this JVM. Keyed on the
+     * canonical target path (see {@link PathLockRegistry}), not on an interned string.
+     */
+    private ReentrantLock promotionLockFor( StorageAsset resource )
+    {
+        try
+        {
+            return PathLockRegistry.lockFor( resource.getFilePath() );
+        }
+        catch ( UnsupportedOperationException e )
+        {
+            // Non file-based storage: fall back to the logical path as key.
+            return PathLockRegistry.lockForKey( resource.getPath() );
+        }
+    }
+
+    /**
+     * Collapses dot segments and duplicate separators in {@code remotePath} so that the
+     * upstream URL, the whitelist/blacklist match, and the local cache key all see the same
+     * canonical path. A path that would escape the repository root through {@code ..} segments
+     * is rejected instead of being silently fetched from an unintended location.
+     */
+    static String canonicalizeRemotePath( String remotePath )
+        throws ProxyException
+    {
+        if ( StringUtils.isEmpty( remotePath ) )
+        {
+            return remotePath;
+        }
+        Deque<String> segments = new ArrayDeque<>();
+        for ( String segment : remotePath.split( "/" ) )
+        {
+            if ( segment.isEmpty() || ".".equals( segment ) )
+            {
+                continue;
+            }
+            if ( "..".equals( segment ) )
+            {
+                if ( segments.isEmpty() )
+                {
+                    throw new ProxyException( "Refusing to fetch non-canonical remote path: " + remotePath );
+                }
+                segments.removeLast();
+            }
+            else
+            {
+                segments.addLast( segment );
+            }
+        }
+        String normalized = String.join( "/", segments );
+        if ( remotePath.startsWith( "/" ) )
+        {
+            normalized = "/" + normalized;
+        }
+        return normalized;
     }
 
     /**

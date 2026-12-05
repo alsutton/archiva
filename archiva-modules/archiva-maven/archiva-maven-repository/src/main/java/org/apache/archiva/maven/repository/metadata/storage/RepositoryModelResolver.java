@@ -18,6 +18,7 @@ package org.apache.archiva.maven.repository.metadata.storage;
  * under the License.
  */
 
+import org.apache.archiva.common.utils.PathLockRegistry;
 import org.apache.archiva.common.utils.VersionUtil;
 import org.apache.archiva.maven.metadata.MavenMetadataReader;
 import org.apache.archiva.metadata.repository.storage.RepositoryPathTranslator;
@@ -67,6 +68,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 public class RepositoryModelResolver
     implements ModelResolver
@@ -390,13 +392,21 @@ public class RepositoryModelResolver
 
             if ( resource != null )
             {
-                synchronized ( resource.toAbsolutePath().toString().intern() )
+                // Serialize the promotion on the canonical target path (see PathLockRegistry)
+                // instead of an interned-string monitor.
+                ReentrantLock promotionLock = PathLockRegistry.lockFor( resource );
+                promotionLock.lock();
+                try
                 {
                     Path directory = resource.getParent();
                     moveFileIfExists( tmpMd5, directory );
                     moveFileIfExists( tmpSha1, directory );
                     moveFileIfExists( tmpResource, directory );
                     success = true;
+                }
+                finally
+                {
+                    promotionLock.unlock();
                 }
             }
         }

@@ -204,15 +204,18 @@ public class Maven2RepositoryMerger
         String artifactPath = pathTranslator.toPath( artifactMetadata.getNamespace(), artifactMetadata.getProject(),
                                                      artifactMetadata.getProjectVersion(), artifactMetadata.getId() );
 
-        Path sourceArtifactFile = Paths.get( sourceRepoPath, artifactPath );
+        // Artifact paths are derived from metadata records. Resolve them against the repository
+        // roots through the containment helper so a poisoned or malformed record cannot turn a
+        // merge into an arbitrary file write.
+        Path sourceArtifactFile = resolveInside( Paths.get( sourceRepoPath ), artifactPath );
 
-        Path targetArtifactFile = Paths.get( targetRepoPath, artifactPath );
+        Path targetArtifactFile = resolveInside( Paths.get( targetRepoPath ), artifactPath );
 
         log.debug( "artifactPath {}", artifactPath );
 
         int lastIndex = artifactPath.lastIndexOf( RepositoryPathTranslator.PATH_SEPARATOR );
 
-        Path targetFile = Paths.get( targetRepoPath, artifactPath.substring( 0, lastIndex ) );
+        Path targetFile = resolveInside( Paths.get( targetRepoPath ), artifactPath.substring( 0, lastIndex ) );
 
         if ( !Files.exists(targetFile) )
         {
@@ -237,12 +240,10 @@ public class Maven2RepositoryMerger
 
         String index = artifactPath.substring( lastIndex + 1 );
         int last = index.lastIndexOf( '.' );
-        Path sourcePomFile = Paths.get( sourceRepoPath,
-                                       artifactPath.substring( 0, lastIndex ) + "/" + artifactPath.substring(
-                                           lastIndex + 1 ).substring( 0, last ) + ".pom" );
-        Path targetPomFile = Paths.get( targetRepoPath,
-                                       artifactPath.substring( 0, lastIndex ) + "/" + artifactPath.substring(
-                                           lastIndex + 1 ).substring( 0, last ) + ".pom" );
+        String pomRelativePath = artifactPath.substring( 0, lastIndex ) + "/" + artifactPath.substring(
+            lastIndex + 1 ).substring( 0, last ) + ".pom";
+        Path sourcePomFile = resolveInside( Paths.get( sourceRepoPath ), pomRelativePath );
+        Path targetPomFile = resolveInside( Paths.get( targetRepoPath ), pomRelativePath );
 
         if ( !Files.exists(targetPomFile) && Files.exists(sourcePomFile) )
         {
@@ -265,7 +266,7 @@ public class Maven2RepositoryMerger
             {//Pattern quote for windows path
                 String relativePathToVersionMetadataFile =
                         getRelativeAssetPath(versionMetaDataFileInSourceRepo);
-                Path versionMetaDataFileInTargetRepo = Paths.get( targetRepoPath, relativePathToVersionMetadataFile );
+                Path versionMetaDataFileInTargetRepo = resolveInside( Paths.get( targetRepoPath ), relativePathToVersionMetadataFile );
 
                 if ( !Files.exists(versionMetaDataFileInTargetRepo) )
                 {
@@ -286,7 +287,7 @@ public class Maven2RepositoryMerger
             {
                 String relativePathToProjectMetadataFile =
                         getRelativeAssetPath(projectMetadataFileInSourceRepo);
-                Path projectMetadataFileInTargetRepo = Paths.get( targetRepoPath, relativePathToProjectMetadataFile );
+                Path projectMetadataFileInTargetRepo = resolveInside( Paths.get( targetRepoPath ), relativePathToProjectMetadataFile );
 
                 if ( !Files.exists(projectMetadataFileInTargetRepo) )
                 {
@@ -309,6 +310,24 @@ public class Maven2RepositoryMerger
             relPath = relPath.substring(1);
         }
         return relPath;
+    }
+
+    /**
+     * Resolves {@code artifactPath} against {@code repoRoot} and refuses anything that
+     * normalizes outside the root (including absolute paths). Defense in depth: the artifact
+     * path is interpolated from metadata records, so a poisoned record must not be able to
+     * redirect a merge's reads or writes outside the repository trees.
+     */
+    static Path resolveInside( Path repoRoot, String artifactPath )
+        throws RepositoryException
+    {
+        Path root = repoRoot.toAbsolutePath().normalize();
+        Path resolved = root.resolve( artifactPath ).normalize();
+        if ( !resolved.startsWith( root ) )
+        {
+            throw new RepositoryException( "Refusing to operate outside of the repository directory: " + artifactPath );
+        }
+        return resolved;
     }
 
     private void copyFile( Path sourceFile, Path targetFile )
