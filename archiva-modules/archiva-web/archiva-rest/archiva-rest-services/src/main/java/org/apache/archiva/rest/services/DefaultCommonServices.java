@@ -40,6 +40,7 @@ import java.io.InputStream;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * @author Olivier Lamy
@@ -50,6 +51,16 @@ public class DefaultCommonServices
 {
 
     private static final String RESOURCE_NAME = "org/apache/archiva/i18n/default";
+
+    /**
+     * BCP-47-style locale tag accepted for i18n resource lookup ("en", "fr", "en-US", "zh-Hans-CN").
+     * The tag is concatenated into a classpath resource name, so anything else is rejected before
+     * interpolation instead of being probed against the classloader (see #104).
+     */
+    private static final Pattern LOCALE_PATTERN = Pattern.compile( "[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*" );
+
+    /** Upper bound for the i18n cache; keys are attacker-supplied, the map must not grow without limit. */
+    private static final int MAX_I18N_CACHE_ENTRIES = 64;
 
     private Logger log = LoggerFactory.getLogger( getClass() );
 
@@ -81,7 +92,7 @@ public class DefaultCommonServices
         try
         {
 
-            loadResource( properties, resourceName, locale );
+            loadResource( properties, resourceName, checkedLocale( locale ) );
 
         }
         catch ( IOException e )
@@ -90,6 +101,28 @@ public class DefaultCommonServices
         }
 
         return fromProperties( properties );
+    }
+
+    /**
+     * Validates a caller-supplied locale against {@link #LOCALE_PATTERN} before it is
+     * interpolated into a classpath resource name (see #104). An empty locale means "default"
+     * and passes through; anything that is not a plain locale tag is rejected with 400 rather
+     * than probed against the classloader.
+     */
+    private String checkedLocale( String locale )
+        throws ArchivaRestServiceException
+    {
+        if ( StringUtils.isEmpty( locale ) )
+        {
+            return "";
+        }
+        String trimmed = locale.trim();
+        if ( !LOCALE_PATTERN.matcher( trimmed ).matches() )
+        {
+            throw new ArchivaRestServiceException( "Invalid locale parameter", Response.Status.BAD_REQUEST.getStatusCode(),
+                                                    null );
+        }
+        return trimmed;
     }
 
     private void loadResource( Properties properties, StringBuilder resourceName, String locale )
@@ -146,7 +179,9 @@ public class DefaultCommonServices
         throws ArchivaRestServiceException
     {
 
-        String cachedi18n = cachei18n.get( StringUtils.isEmpty( locale ) ? "en" : StringUtils.lowerCase( locale ) );
+        locale = checkedLocale( locale );
+        String cacheKey = StringUtils.isEmpty( locale ) ? "en" : StringUtils.lowerCase( locale );
+        String cachedi18n = cachei18n.get( cacheKey );
         if ( cachedi18n != null )
         {
             return cachedi18n;
@@ -160,7 +195,12 @@ public class DefaultCommonServices
             loadResource( all, resourceName, locale );
 
             String i18n = fromProperties( all );
-            cachei18n.put( StringUtils.isEmpty( locale ) ? "en" : StringUtils.lowerCase( locale ), i18n );
+            if ( cachei18n.size() < MAX_I18N_CACHE_ENTRIES )
+            {
+                // the cache key is caller-supplied; without this bound an anonymous caller could
+                // grow the map without limit with distinct-but-valid locale tags (see #104)
+                cachei18n.put( cacheKey, i18n );
+            }
             return i18n;
         }
         catch ( IOException e )

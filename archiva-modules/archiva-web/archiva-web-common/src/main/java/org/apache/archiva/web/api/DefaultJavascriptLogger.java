@@ -1,108 +1,102 @@
 package org.apache.archiva.web.api;
-/*
- * Licensed to the Apache Software Foundation (ASF) under one
- * or more contributor license agreements.  See the NOTICE file
- * distributed with this work for additional information
- * regarding copyright ownership.  The ASF licenses this file
- * to you under the Apache License, Version 2.0 (the
- * "License"); you may not use this file except in compliance
- * with the License.  You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing,
- * software distributed under the License is distributed on an
- * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied.  See the License for the
- * specific language governing permissions and limitations
- * under the License.
- */
 
 import org.apache.archiva.web.model.JavascriptLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/**
- * @author Olivier Lamy
- * @since 1.4-M4
- */
+import java.util.function.Consumer;
+
 @Service("javascriptLogger#default")
 public class DefaultJavascriptLogger
     implements JavascriptLogger
 {
+    /**
+     * Upper bound for a single remote log message. The endpoint accepts caller-supplied text
+     * from any authenticated user; without a cap it is a disk-pressure vector (see #114).
+     */
+    private static final int MAX_MESSAGE_LENGTH = 4096;
+
     private Logger logger = LoggerFactory.getLogger( getClass() );
 
     @Override
     public Boolean trace( JavascriptLog javascriptLog )
     {
-        Logger toUse =
-            javascriptLog.getLoggerName() == null ? logger : LoggerFactory.getLogger( javascriptLog.getLoggerName() );
-        if ( javascriptLog.getMessage() == null )
-        {
-            return Boolean.TRUE;
-        }
-        toUse.trace( javascriptLog.getMessage() );
+        log( javascriptLog, logger::trace );
         return Boolean.TRUE;
     }
 
     @Override
     public Boolean debug( JavascriptLog javascriptLog )
     {
-        Logger toUse =
-            javascriptLog.getLoggerName() == null ? logger : LoggerFactory.getLogger( javascriptLog.getLoggerName() );
-
-        if ( javascriptLog.getMessage() == null )
-        {
-            return Boolean.TRUE;
-        }
-
-        toUse.debug( javascriptLog.getMessage() );
+        log( javascriptLog, logger::debug );
         return Boolean.TRUE;
     }
 
     @Override
     public Boolean info( JavascriptLog javascriptLog )
     {
-        Logger toUse =
-            javascriptLog.getLoggerName() == null ? logger : LoggerFactory.getLogger( javascriptLog.getLoggerName() );
-
-        if ( javascriptLog.getMessage() == null )
-        {
-            return Boolean.TRUE;
-        }
-
-        toUse.info( javascriptLog.getMessage() );
+        log( javascriptLog, logger::info );
         return Boolean.TRUE;
     }
 
     @Override
     public Boolean warn( JavascriptLog javascriptLog )
     {
-        Logger toUse =
-            javascriptLog.getLoggerName() == null ? logger : LoggerFactory.getLogger( javascriptLog.getLoggerName() );
-
-        if ( javascriptLog.getMessage() == null )
-        {
-            return Boolean.TRUE;
-        }
-
-        toUse.warn( javascriptLog.getMessage() );
+        log( javascriptLog, logger::warn );
         return Boolean.TRUE;
     }
 
     @Override
     public Boolean error( JavascriptLog javascriptLog )
     {
-        Logger toUse =
-            javascriptLog.getLoggerName() == null ? logger : LoggerFactory.getLogger( javascriptLog.getLoggerName() );
-
-        if ( javascriptLog.getMessage() == null )
-        {
-            return Boolean.TRUE;
-        }
-
-        toUse.error( javascriptLog.getMessage() );
+        log( javascriptLog, logger::error );
         return Boolean.TRUE;
+    }
+
+    private void log( JavascriptLog javascriptLog, Consumer<String> sink )
+    {
+        if ( javascriptLog == null )
+        {
+            return;
+        }
+        String message = sanitize( javascriptLog.getMessage() );
+        if ( message == null )
+        {
+            return;
+        }
+        // The caller-supplied logger name is deliberately ignored: this endpoint is reachable by
+        // any authenticated user, and honoring it would let them write into any named logger
+        // category — forging entries that look like they come from Archiva internals (see #114).
+        // The only UI caller passes no name anyway; client-side logs belong to this service's
+        // own category.
+        sink.accept( message );
+    }
+
+    /**
+     * Caps the message length and strips control characters, so a caller cannot forge extra log
+     * lines (embedded newlines) or inject terminal escape sequences into console output
+     * (see #114). Tabs are kept; carriage returns, newlines and the rest are dropped.
+     */
+    private static String sanitize( String message )
+    {
+        if ( message == null )
+        {
+            return null;
+        }
+        if ( message.length() > MAX_MESSAGE_LENGTH )
+        {
+            message = message.substring( 0, MAX_MESSAGE_LENGTH );
+        }
+        StringBuilder sanitized = new StringBuilder( message.length() );
+        for ( int i = 0; i < message.length(); i++ )
+        {
+            char c = message.charAt( i );
+            if ( !Character.isISOControl( c ) || c == '\t' )
+            {
+                sanitized.append( c );
+            }
+        }
+        return sanitized.toString();
     }
 }

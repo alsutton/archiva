@@ -64,9 +64,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -75,6 +78,16 @@ public class ArchivaDavResource
     implements DavResource
 {
     public static final String HIDDEN_PATH_PREFIX = ".";
+
+    /**
+     * Content types a browser will execute or render as active content. Repository content is
+     * controllable by anyone with deploy rights and the repository area shares the application
+     * origin with the admin UI, so serving these inline is a stored-XSS vector (see #91): they
+     * are served as neutral downloads instead. The directory listing itself escapes at output
+     * (IndexWriter), so only the raw-content path needs this.
+     */
+    private static final Set<String> RENDERABLE_CONTENT_TYPES =
+        new HashSet<>( Arrays.asList( "text/html", "application/xhtml+xml", "image/svg+xml" ) );
 
     private final ArchivaDavResourceLocator locator;
 
@@ -205,7 +218,13 @@ public class ArchivaDavResource
         if ( !isCollection() )
         {
             outputContext.setContentLength( asset.getSize());
-            outputContext.setContentType( mimeTypes.getMimeType( asset.getName() ) );
+            String contentType = mimeTypes.getMimeType( asset.getName() );
+            if ( RENDERABLE_CONTENT_TYPES.contains( contentType ) )
+            {
+                // never hand the browser active content from a repository path (see #91)
+                contentType = "application/octet-stream";
+            }
+            outputContext.setContentType( contentType );
         }
 
         if ( !isCollection() && outputContext.hasStream() )
