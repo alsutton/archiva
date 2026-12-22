@@ -26,6 +26,8 @@ import org.apache.archiva.components.rest.util.QueryHelper;
 import org.apache.archiva.configuration.model.ManagedRepositoryConfiguration;
 import org.apache.archiva.redback.authentication.AuthenticationResult;
 import org.apache.archiva.redback.authorization.AuthorizationException;
+import org.apache.archiva.redback.rest.services.RedbackAuthenticationThreadLocal;
+import org.apache.archiva.redback.rest.services.RedbackRequestInformation;
 import org.apache.archiva.redback.system.DefaultSecuritySession;
 import org.apache.archiva.redback.system.SecuritySession;
 import org.apache.archiva.redback.system.SecuritySystem;
@@ -123,8 +125,13 @@ public class DefaultMavenManagedRepositoryService extends AbstractService implem
     {
         try
         {
+            final User user = currentUser();
             Collection<ManagedRepository> repos = repositoryRegistry.getManagedRepositories( );
-            final Predicate<ManagedRepository> queryFilter = QUERY_HELPER.getQueryFilter( searchTerm ).and( r -> r.getType() == RepositoryType.MAVEN );
+            // the @RedbackAuthorization on this method has no resource, so a repository-scoped grant
+            // could satisfy it and enumerate every repository configuration; filter the listing to
+            // the repositories the caller could also fetch individually (see #112)
+            final Predicate<ManagedRepository> queryFilter = QUERY_HELPER.getQueryFilter( searchTerm ).and( r -> r.getType() == RepositoryType.MAVEN )
+                .and( r -> isReadableBy( user, r.getId() ) );
             final Comparator<ManagedRepository> comparator = QUERY_HELPER.getComparator( orderBy, order );
             int totalCount = Math.toIntExact( repos.stream( ).filter( queryFilter ).count( ) );
             return PagedResult.of( totalCount, offset, limit, repos.stream( ).filter( queryFilter ).sorted( comparator )
@@ -301,6 +308,38 @@ public class DefaultMavenManagedRepositoryService extends AbstractService implem
             throw new ArchivaRestServiceException( ErrorMessage.of( ErrorKeys.ARTIFACT_COPY_ERROR, e.getMessage() ) );
         }
         return Response.ok( ).build();
+    }
+
+    private static User currentUser()
+    {
+        RedbackRequestInformation requestInformation = RedbackAuthenticationThreadLocal.get();
+        return requestInformation == null ? null : requestInformation.getUser();
+    }
+
+    /**
+     * Whether {@code user} may read {@code repositoryId}, using the same permission set the
+     * {@code @RedbackAuthorization} on {@code getManagedRepository(id)} declares (see #112). Any
+     * failure to resolve the permission denies: an unresolvable check must not enumerate the
+     * repository.
+     */
+    private boolean isReadableBy( User user, String repositoryId )
+    {
+        if ( user == null )
+        {
+            return false;
+        }
+        try
+        {
+            AuthenticationResult authn = new AuthenticationResult( true, user.getUsername(), null );
+            SecuritySession securitySession = new DefaultSecuritySession( authn, user );
+            return securitySystem.isAuthorized( securitySession, OPERATION_READ_REPOSITORY, repositoryId )
+                || securitySystem.isAuthorized( securitySession, ArchivaRoleConstants.OPERATION_MANAGE_CONFIGURATION, repositoryId );
+        }
+        catch ( AuthorizationException e )
+        {
+            log.warn( "Could not evaluate read permission on repository {}: {}", repositoryId, e.getMessage() );
+            return false;
+        }
     }
 
     private void checkAuthority(final String userName, final String srcRepositoryId, final String dstRepositoryId ) throws ArchivaRestServiceException {
