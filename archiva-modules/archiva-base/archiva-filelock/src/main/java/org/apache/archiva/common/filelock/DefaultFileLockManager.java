@@ -46,6 +46,9 @@ public class DefaultFileLockManager
     // only read could be a more simple lock and acquire a write lock means waiting the end of all reading threads
     private static final ConcurrentMap<Path, Lock> lockFiles = new ConcurrentHashMap<Path, Lock>( 64 );
 
+    /** Pause between acquisition attempts while another holder works (see #97). */
+    private static final long RETRY_BACKOFF_MILLIS = 25;
+
     private boolean skipLocking = true;
 
     private Logger log = LoggerFactory.getLogger( getClass() );
@@ -96,6 +99,7 @@ public class DefaultFileLockManager
             if ( current != null )
             {
                 log.trace( "read lock file exist continue wait" );
+                sleepBeforeRetry( file );
                 continue;
             }
 
@@ -103,7 +107,15 @@ public class DefaultFileLockManager
             {
                 lock = new Lock( file, false );
                 createNewFileQuietly( file );
-                lock.openLock( false, timeout > 0 );
+                if ( !lock.openLock( false, timeout > 0 ) )
+                {
+                    // another process holds the lock and the timeout is set: retry after a
+                    // backoff instead of reporting a never-acquired lock as acquired (see #98)
+                    closeLockQuietly( lock );
+                    lock = null;
+                    sleepBeforeRetry( file );
+                    continue;
+                }
                 // We are not returning an existing lock. If the lock is not
                 // exclusive, another thread may release the lock and the client
                 // knows nothing about it.
@@ -129,11 +141,18 @@ public class DefaultFileLockManager
             }
             catch ( IOException e )
             {
+                // the Lock constructor already opened the channel; without closing it here
+                // every failed attempt leaks a file descriptor (see #98)
+                closeLockQuietly( lock );
                 throw new FileLockException( e.getMessage(), e );
             }
             catch ( IllegalStateException e )
             {
+                // same FD-leak path as above: the channel is open when openLock throws (see #98)
+                closeLockQuietly( lock );
+                lock = null;
                 log.trace( "openLock {}:{}", e.getClass(), e.getMessage() );
+                sleepBeforeRetry( file );
             }
         }
 
@@ -174,7 +193,7 @@ public class DefaultFileLockManager
                 log.debug( "delta {}, timeout {}", delta, timeout );
                 if ( delta > timeout )
                 {
-                    log.warn( "Cannot acquire read lock within {} millis. Will skip the file: {}", timeout, file );
+                    log.warn( "Cannot acquire write lock within {} millis. Will skip the file: {}", timeout, file );
                     // we could not get the lock within the timeout period, so throw FileLockTimeoutException
                     throw new FileLockTimeoutException();
                 }
@@ -188,12 +207,21 @@ public class DefaultFileLockManager
                 if ( current != null )
                 {
                     log.trace( "write lock file exist continue wait" );
+                    sleepBeforeRetry( file );
 
                     continue;
                 }
                 lock = new Lock( file, true );
                 createNewFileQuietly( file );
-                lock.openLock( true, timeout > 0 );
+                if ( !lock.openLock( true, timeout > 0 ) )
+                {
+                    // another process holds the lock and the timeout is set: retry after a
+                    // backoff instead of reporting a never-acquired lock as acquired (see #98)
+                    closeLockQuietly( lock );
+                    lock = null;
+                    sleepBeforeRetry( file );
+                    continue;
+                }
                 // We are not returning an existing lock. If the lock is not
                 // exclusive, another thread may release the lock and the client
                 // knows nothing about it.
@@ -219,17 +247,62 @@ public class DefaultFileLockManager
             }
             catch ( IOException e )
             {
+                // the Lock constructor already opened the channel; without closing it here
+                // every failed attempt leaks a file descriptor (see #98)
+                closeLockQuietly( lock );
                 throw new FileLockException( e.getMessage(), e );
             }
             catch ( IllegalStateException e )
             {
+                // same FD-leak path as above: the channel is open when openLock throws (see #98)
+                closeLockQuietly( lock );
+                lock = null;
                 log.trace( "openLock {}:{}", e.getClass(), e.getMessage() );
+                sleepBeforeRetry( file );
             }
         }
 
         return lock;
 
 
+    }
+
+    /**
+     * Parks briefly between lock-acquisition attempts. The wait loops below re-check the
+     * lock map on every iteration; without a pause a contended lock burns a full core
+     * (see #97).
+     */
+    private void sleepBeforeRetry( Path file ) throws FileLockException
+    {
+        try
+        {
+            Thread.sleep( RETRY_BACKOFF_MILLIS );
+        }
+        catch ( InterruptedException e )
+        {
+            Thread.currentThread().interrupt();
+            throw new FileLockException( "Interrupted while waiting for a lock on " + file, e );
+        }
+    }
+
+    /**
+     * Closes a {@link Lock} whose channel was opened but whose acquisition failed or was
+     * abandoned, so the failed attempt does not leak the file descriptor (see #98).
+     */
+    private void closeLockQuietly( Lock lock )
+    {
+        if ( lock == null )
+        {
+            return;
+        }
+        try
+        {
+            lock.close();
+        }
+        catch ( IOException e )
+        {
+            log.debug( "Could not close abandoned lock on {}: {}", lock.getFile(), e.getMessage() );
+        }
     }
 
      private void createNewFileQuietly( Path file )
@@ -259,7 +332,9 @@ public class DefaultFileLockManager
         }
         try
         {
-            lockFiles.remove( lock.getFile() );
+            // Close before dropping the map entry: removing first leaves a window in which
+            // the path looks unlocked while the OS lock is still held (see #98). The removal
+            // stays in a finally so a failed close cannot pin waiters on a stale entry.
             lock.close();
         }
         catch ( ClosedChannelException e )
@@ -269,8 +344,10 @@ public class DefaultFileLockManager
         }
         catch ( IOException e )
         {
+            lockFiles.remove( lock.getFile() );
             throw new FileLockException( e.getMessage(), e );
         }
+        lockFiles.remove( lock.getFile() );
     }
 
     @Override
