@@ -1,10 +1,10 @@
 # Building Archiva with Bazel
 
-Archiva builds with Bazel (`MODULE.bazel` + `BUILD.bazel` files). The legacy
-Maven `pom.xml` files are retained for reference and for the site-publishing
-workflow (`archiva-docs/`, `archiva-modules/` — see those READMEs), but Bazel
-is the authoritative build for compiling, testing, and packaging the
-application.
+Archiva builds with Bazel (`MODULE.bazel` + `BUILD.bazel` files). Bazel is
+the one and only build system — the legacy Maven build (pom.xml files,
+Jenkins pipelines, and the mvn-driven site scripts) has been removed.
+Compiling, testing, packaging, and documentation-site generation are all
+Bazel targets; see the "Documentation sites" section below.
 
 ## Quick start
 
@@ -35,6 +35,10 @@ automatically (`brew install bazelisk` or grab the binary from the
 | `tools/bazel/archiva.bzl`                       | `archiva_module()` macro for per-module BUILDs     |
 | `tools/bazel/war.bzl`                           | `java_war()` rule for the WAR                      |
 | `tools/bazel/staged_files.bzl`                  | Path-renaming rule for Maven-layout test fixtures  |
+| `tools/bazel/markdown_site.bzl`, `md_to_html.py` | Markdown doc sources → HTML (doc sites)         |
+| `tools/bazel/xdoc_site.bzl`, `xdoc_to_html.py` | XDoc doc sources → HTML (landing page, tour)    |
+| `tools/bazel/apt_to_md.py`                      | One-shot APT → Markdown converter (migration tool) |
+| `tools/bazel/site_publish.bzl`                  | WIP replacement for Maven's scm-publish goal      |
 | `tools/bazel/src/.../ArchivaTestClassLoader.java` | Custom system CL papering over jar-URI tests     |
 | `third_party/archiva-components/`               | Vendored archiva-components master (not on Maven Central) |
 | `third_party/redback/redback-rbac-model/`       | Vendored Redback master rbac-model (API drift)     |
@@ -100,6 +104,32 @@ patterns account for most of them:
    is solved by pinning the `:shaded-lucene` Maven classifier
    instead).
 
+## Documentation sites
+
+Two documentation trees are rendered to HTML by Bazel and packaged as
+tarballs ready for the ASF site publishing workflow:
+
+| Target                                | Sources                                        | Output                          |
+| ------------------------------------- | ---------------------------------------------- | ------------------------------- |
+| `//archiva-docs:archiva-docs-site`    | `src/site/markdown/**` + `src/site/xdoc/**`    | User docs site (49 pages)       |
+| `//archiva-docs:archiva-docs-sources` | same, tarred                                   | `archiva-docs-sources.tar.gz`   |
+| `//archiva-modules:archiva-modules-site`  | `src/site/markdown/**`                     | Developer docs (5 pages)        |
+| `//archiva-modules:archiva-modules-sources` | same, tarred                               | `archiva-modules-sources.tar.gz` |
+
+The markdown sources were one-shot converted from the original Maven APT
+sources with `tools/bazel/apt_to_md.py` (the converted `.md` files are
+committed; the converter is kept for future migrations). The two
+archiva-docs pages that remain XDoc (`index.xml` landing page and
+`tour/index.xml` feature tour) carry fancybox carousel markup that
+markdown cannot express, so `tools/bazel/xdoc_to_html.py` renders those
+faithfully into the same output tree.
+
+The final push of a generated site to the ASF site repository is still a
+manual git step: unpack the tarball into a checkout of the site repo
+(branch `asf-staging-3.0`, path `docs/<version>/` for archiva-docs,
+`ref/<version>/` for archiva-modules) and commit. `tools/bazel/site_publish.bzl`
+is a work in progress towards automating that push under Bazel.
+
 ## Source-level divergences from upstream Archiva
 
 Archiva master expects Redback 3.0-SNAPSHOT (a sibling git project
@@ -135,10 +165,9 @@ The other shape of divergence is **vendored upstream subsets** under
 ## CI
 
 `.github/workflows/bazel.yml` runs `bazel build //...` and `bazel test
-//...` on every push and PR alongside the existing Maven workflow.
-Caches `~/.cache/bazel` and `~/.cache/bazelisk` keyed on
-`MODULE.bazel`, `.bazelversion`, and the Starlark in `tools/bazel`,
-so source-only changes hit the cache.
+//...` on every push and PR. Caches `~/.cache/bazel` and `~/.cache/bazelisk`
+keyed on `MODULE.bazel`, `.bazelversion`, and the Starlark in
+`tools/bazel`, so source-only changes hit the cache.
 
 ## How to refresh the staged test-repository fixture
 

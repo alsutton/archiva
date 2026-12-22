@@ -1,3 +1,61 @@
-# Maven aggregator pom -- this directory has no Java code of its own; it
-# only groups child modules together under Maven. In Bazel there is nothing
-# to build here. The real targets live one level down.
+# This directory has no Java code of its own; the real module targets live
+# one level down (archiva-base, archiva-maven, archiva-scheduler,
+# archiva-web, metadata, plugins). The only thing built here is the
+# developer documentation site under src/site.
+#
+# The sources live in src/site/markdown (one-shot converted from the
+# original Maven APT under src/site/apt via tools/bazel/apt_to_md.py, the
+# same migration archiva-docs went through). tools/bazel/md_to_html.py
+# renders each .md to .html and the strip_prefix arrangement below places
+# the rendered html and the static resources side-by-side at the site
+# root, matching how the Maven site plugin laid the output out.
+
+load("@rules_pkg//pkg:mappings.bzl", "pkg_filegroup", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("//tools/bazel:markdown_site.bzl", "markdown_to_html")
+
+_MD_SRCS = glob(["src/site/markdown/**/*.md"])
+
+_RESOURCES = glob(["src/site/resources/**"])
+
+markdown_to_html(
+    name = "rendered-html",
+    srcs = _MD_SRCS,
+    strip_prefix = "src/site/markdown",
+    renderer = "//tools/bazel:md_to_html.py",
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "resources",
+    srcs = _RESOURCES,
+    visibility = ["//visibility:public"],
+)
+
+pkg_files(
+    name = "_html-files",
+    srcs = [":rendered-html"],
+    strip_prefix = strip_prefix.from_pkg(""),
+)
+
+pkg_files(
+    name = "_resource-files",
+    srcs = _RESOURCES,
+    strip_prefix = strip_prefix.from_pkg("src/site/resources"),
+)
+
+pkg_filegroup(
+    name = "archiva-modules-site",
+    srcs = [
+        ":_html-files",
+        ":_resource-files",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+pkg_tar(
+    name = "archiva-modules-sources",
+    srcs = [":archiva-modules-site"],
+    extension = "tar.gz",
+    visibility = ["//visibility:public"],
+)

@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_filegroup", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//tools/bazel:markdown_site.bzl", "markdown_to_html")
+load("//tools/bazel:xdoc_site.bzl", "xdoc_to_html")
 
 # The source docs live in src/site/markdown (one-shot converted from the
 # original Maven APT under src/site/apt via tools/bazel/apt_to_md.py).
@@ -9,8 +10,15 @@ load("//tools/bazel:markdown_site.bzl", "markdown_to_html")
 # arrangement below places the rendered html and the static resources
 # side-by-side at the doc-site root, matching how the Maven site plugin
 # laid the output out.
+#
+# A few pages remain in XDoc form under src/site/xdoc (the landing page
+# and the feature tour carry fancybox carousel markup that markdown
+# cannot express); tools/bazel/xdoc_to_html.py renders those into the
+# same output tree.
 
 _MD_SRCS = glob(["src/site/markdown/**/*.md"])
+
+_XDOC_SRCS = glob(["src/site/xdoc/**/*.xml"])
 
 _RESOURCES = glob(["src/site/resources/**"])
 
@@ -19,6 +27,14 @@ markdown_to_html(
     srcs = _MD_SRCS,
     strip_prefix = "src/site/markdown",
     renderer = "//tools/bazel:md_to_html.py",
+    visibility = ["//visibility:public"],
+)
+
+xdoc_to_html(
+    name = "rendered-xdoc-html",
+    srcs = _XDOC_SRCS,
+    strip_prefix = "src/site/xdoc",
+    renderer = "//tools/bazel:xdoc_to_html.py",
     visibility = ["//visibility:public"],
 )
 
@@ -37,6 +53,12 @@ pkg_files(
 )
 
 pkg_files(
+    name = "_xdoc-html-files",
+    srcs = [":rendered-xdoc-html"],
+    strip_prefix = strip_prefix.from_pkg(""),
+)
+
+pkg_files(
     name = "_resource-files",
     srcs = _RESOURCES,
     strip_prefix = strip_prefix.from_pkg("src/site/resources"),
@@ -46,6 +68,7 @@ pkg_filegroup(
     name = "archiva-docs-site",
     srcs = [
         ":_html-files",
+        ":_xdoc-html-files",
         ":_resource-files",
     ],
     visibility = ["//visibility:public"],
