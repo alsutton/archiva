@@ -55,6 +55,7 @@ public interface JcrConstants
     String FACET_ID_CONTAINER_TYPE = "archiva:facetIdContainer";
     String FOLDER_TYPE = "archiva:folder";
 
-    // Must be alphabetically ordered!
-    String[] PROJECT_VERSION_VERSION_PROPERTIES = {"ci.system","ci.url", "description", "incomplete", "issue.system","issue.url", "name", "org.name", "org.url", "url", "scm.connection", "scm.developerConnection", "scm.url"};
+    // Must be alphabetically ordered! ("url" was appended out of order by MRM-1231, which silently
+    // broke Arrays.binarySearch lookups for the scm.* keys — keep this array sorted, see #88.)
+    String[] PROJECT_VERSION_VERSION_PROPERTIES = {"ci.system", "ci.url", "description", "incomplete", "issue.system", "issue.url", "name", "org.name", "org.url", "scm.connection", "scm.developerConnection", "scm.url", "url"};
 }
