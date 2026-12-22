@@ -80,9 +80,15 @@ def convert_inline(text: str) -> str:
     text = re.sub(r"<<([^<>]+?)>>", r"**\1**", text)
     text = re.sub(r"<([^<>\s][^<>]*?)>", r"*\1*", text)
 
-    text = re.sub(
-        r"\x06(\d+)\x07", lambda m: placeholders[int(m.group(1))], text
-    )
+    # Restore recursively: parked content (e.g. a link URL) can itself
+    # contain stashed ${...} tokens, so a single pass would leave nested
+    # \x06N\x07 markers behind. Iterate until the text stabilises.
+    previous = None
+    while previous != text:
+        previous = text
+        text = re.sub(
+            r"\x06(\d+)\x07", lambda m: placeholders[int(m.group(1))], text
+        )
 
     text = (
         text.replace("\x01", "<")

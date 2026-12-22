@@ -4,11 +4,11 @@ Starting version 1.4, you can use some REST Services to manage your Apache Archi
 All samples here will use Apache CXF REST client API. By the way you can use some others REST client frameworks.
 NOTE: a wadl is available in your Archiva instance : http(s)://ip:port/../restServices/application.wadl
 
-- Archiva REST api is available here: <http://archiva.apache.org/docs/0/rest-docs-archiva-rest-api/index.html>
+- Archiva REST api is available here: <http://archiva.apache.org/docs/${project.version}/rest-docs-archiva-rest-api/index.html>
 
-- Archiva UI REST api is available here: <http://archiva.apache.org/docs/0/rest-docs-archiva-ui/index.html>
+- Archiva UI REST api is available here: <http://archiva.apache.org/docs/${project.version}/rest-docs-archiva-ui/index.html>
 
-- Redback REST api is available here: <http://archiva.apache.org/docs/0/rest-docs-redback-rest-api/index.html>
+- Redback REST api is available here: <http://archiva.apache.org/docs/${project.version}/rest-docs-redback-rest-api/index.html>
 
 ## Security related information
 

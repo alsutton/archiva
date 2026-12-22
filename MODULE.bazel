@@ -1,7 +1,12 @@
-"""Archiva — Bazel proof-of-concept.
+"""Archiva — Bazel build definition.
 
-Only `archiva-common` and `archiva-checksum` are wired up so far.
-The rest of the project continues to build with Maven.
+Bazel is the one and only build system: every module (55+ java libraries,
+the CLI, the WAR, the Jetty distribution, and the documentation sites) is
+built from the BUILD.bazel files in this tree via the archiva_module()
+macro in tools/bazel/archiva.bzl. The legacy Maven build is gone.
+
+See BAZEL.md for the layout, the macro's conventions, and the list of
+tests tagged manual.
 """
 
 module(

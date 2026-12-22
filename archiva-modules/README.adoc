@@ -31,31 +31,17 @@ The web content parts of this module and submodules are published to the path
 
   /ref/${project.version}/
 
-NOTE: The Bazel build does not (yet) cover site generation. The Maven Site /
-SCM-Publish plugins are still used for this publishing-only workflow, driven
-by the +deploySite.sh+ helper described below. Bazel has no direct equivalent
-for the +site:stage+ / +scm-publish:publish-scm+ goals, so they remain the
-authoritative path for refreshing the published documentation.
+Site generation is fully covered by Bazel (the Maven site plugin is gone):
 
-=== Use the script
+  bazel build //archiva-modules:archiva-modules-site       # rendered html + resources
+  bazel build //archiva-modules:archiva-modules-sources    # the same tree, tarred
 
-There is a shell script +deploySite.sh+ which you can run to generate the site
-check and publish to the remote repository. It works only on Linux, on other
-platforms you have to invoke the underlying tools manually.
+The sources under +src/site/markdown+ were one-shot converted from the
+original Maven APT sources with +tools/bazel/apt_to_md.py+.
 
-The script is interactive, it asks you to confirm the publish after generation
-of the staging part.
+=== Publishing
 
-.Execute
-
-  ./deploySite.sh
-
-All arguments are appended to the mvn calls performed by the script.
-
-=== Some notes about the build process
-
-A sparse checkout of the git repository will be created in
-
- .site-content
-
-but only, if the directory +.site-content/.git+ does not exist.
+Unpack the tarball into a checkout of the ASF site repository on the
++asf-staging-3.0+ branch, under the +ref/<version>+ path, and commit.
++tools/bazel/site_publish.bzl+ is a work in progress towards automating
+that push under Bazel; see link:../BAZEL.md[BAZEL.md] "Documentation sites".

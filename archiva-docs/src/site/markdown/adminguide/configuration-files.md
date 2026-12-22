@@ -24,7 +24,7 @@ The Archiva configuration file is stored in one of two locations:
 When modified in the GUI, the file is written back to the location it was initially read from, with the home directory taking priority if both exist. When using a
 standalone installation, it is highly recommended that a configuration file is only maintained in one of the locations.
 
-For a complete reference of the configuration file see: [Reference](http://archiva.apache.org/ref/0/archiva-base/archiva-configuration/configuration.html)
+For a complete reference of the configuration file see: [Reference](http://archiva.apache.org/ref/${project.version}/archiva-base/archiva-configuration/configuration.html)
 
 The following shows a basic configuration file:
 

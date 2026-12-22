@@ -101,8 +101,8 @@ Three recurring patterns account for most manual tests:
 ## Development Tips for Future Contributors
 ### Commonly Used Scripts
 - `jetty.sh` / `jetty-debug.sh` – launch the Jetty distribution locally.
-- `checkoutSite.sh` / `deploySite.sh` – build and publish the documentation site.
 - `bazel` commands are the primary way to build and test. Use `bazelisk` (the wrapper) to automatically download the correct Bazel version.
+- Documentation sites are Bazel targets: `bazel build //archiva-docs:archiva-docs-sources` (user docs) and `//archiva-modules:archiva-modules-sources` (developer docs). See BAZEL.md "Documentation sites".
 
 ### Frequently Useful Bazel Commands
 - **Build only archiva-cli**: `bazel build //archiva-cli:archiva-cli`
